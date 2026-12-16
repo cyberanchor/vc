@@ -121,13 +121,27 @@ tar -xzf pkg.tar.gz
 AppImage или собранный своими руками консольный бинарь (1.4).</div>
 
 <h3>1.4. Сборка из исходников на Arch (свой консольный бинарь)</h3>
-<pre>sudo pacman -S --needed base-devel git yasm pkgconf fuse2 pcsclite   <span class="c"># wxgtk3 нужен только для GUI</span>
+<pre>sudo pacman -S --needed base-devel git yasm pkgconf fuse2 pcsclite
 git clone --depth 1 --branch VeraCrypt_1.26.31 https://github.com/veracrypt/VeraCrypt.git
+<span class="c"># нужен ИСХОДНЫЙ КОД wxWidgets 3.x (не пакет), напр. wxWidgets-3.2.6.tar.bz2 с github.com/wxWidgets/wxWidgets/releases</span>
+tar -xjf wxWidgets-3.2.6.tar.bz2
 cd VeraCrypt/src
-make NOGUI=1                        <span class="c"># консольный бинарь, без wxWidgets: src/Main/veracrypt</span>
-<span class="c"># GUI-вариант: make WXSTATIC=1  (статический wxWidgets, нужен wxgtk3)</span></pre>
+make WXSTATIC=1 NOGUI=1 WX_ROOT=/путь/к/wxWidgets-3.2.6 wxbuild   <span class="c"># 1) статический wxWidgets без GUI → ./wxrelease</span>
+make WXSTATIC=1 NOGUI=1                                            <span class="c"># 2) консольный бинарь: Main/veracrypt</span>
+./Main/veracrypt --version                                         <span class="c"># VeraCrypt 1.26.31</span></pre>
+<div class="warn"><b>Почему не просто <code>make NOGUI=1</code>:</b> в первой редакции этого мануала была команда
+<code>make NOGUI=1</code> «без wxWidgets». Она не работает: <code>NOGUI</code> лишь отключает GUI-код VeraCrypt, но
+Makefile всё равно вызывает <code>wx-config</code> и включает заголовки <code>wx/wx.h</code>. Без установленного wxWidgets
+сборка падает с <code>wx-config: No such file or directory</code> и <code>fatal error: wx/wx.h: No such file or directory</code>.
+Официальный способ консольной сборки (<code>README.md</code> в корне исходников) — две команды выше:
+<code>wxbuild</code> собирает статический wxWidgets из исходников (<code>WX_ROOT</code> — каталог с ними), затем
+<code>make WXSTATIC=1 NOGUI=1</code> линкует его в бинарь. Путь к исходникам не должен содержать пробелов.
+Проверено на Debian 13 (контейнер, wxWidgets 3.2.6, 8 ядер, несколько минут): итоговый <code>Main/veracrypt</code> печатает
+<code>VeraCrypt 1.26.31</code>, а <code>ldd</code> показывает только <code>libfuse.so.2</code>, <code>libstdc++</code>, <code>libgcc_s</code>, <code>libc</code>, <code>libm</code>.
+Не проверялось: сборка на самом Arch и GUI-вариант (<code>make WXSTATIC=1</code>, нужны ещё GTK 3 и его заголовки).</div>
 <p>В исходниках есть и официальный Arch-шаблон: <code>src/Build/Packaging/arch/PKGBUILD.release.in</code>
-(<code>make pkgbuild-release</code> → <code>makepkg</code>), а также CMake-путь для пакетирования
+(<code>make pkgbuild-release</code> → <code>makepkg</code>); он собирает универсальный бинарь (GUI + текстовый режим)
+с системным <code>wx-config</code>, а не консольную сборку. Для пакетирования есть и CMake-путь
 (<code>-DNOGUI=TRUE</code> — консоль, <code>VC_WITH_FUSE3=ON</code> — линковка с FUSE3).</p>
 
 <!-- ================= 2 ================= -->
