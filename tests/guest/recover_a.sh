@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4a: SD card (sdhci-pci + sd-card): sdinfo, FAT32 + payload, delete + quick reformat, photorec
 . /root/t/common.sh
 sd=/dev/mmcblk0
@@ -14,4 +15,4 @@ photorec /log /d /tmp/rec-a/ /cmd $sd partition_none,fileopt,everything,disable,
 find /tmp/rec-a -type f | head -20
 r=$(count_recovered /tmp/rec-a); echo "recovered (sha256-identical) $r"
 [ "${r%/*}" = "${r#*/}" ] && res photorec-sd-recovers-all PASS "$r" || res photorec-sd-recovers-all FAIL "$r"
-for f in jpg png pdf zip; do for o in $(ls $PAY/*.$f 2>/dev/null); do h=$(sha256sum $o | cut -d' ' -f1); find /tmp/rec-a -type f -exec sha256sum {} + | grep -q "^$h" && echo "  $(basename $o): identical" || echo "  $(basename $o): NOT identical"; done; done
+for o in "$PAY"/*.jpg "$PAY"/*.png "$PAY"/*.pdf "$PAY"/*.zip; do h=$(sha256sum "$o" | cut -d' ' -f1); find /tmp/rec-a -type f -exec sha256sum {} + | grep -q "^$h" && echo "  $(basename "$o"): identical" || echo "  $(basename "$o"): NOT identical"; done

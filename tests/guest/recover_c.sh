@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4c: ext4 deleted files -> ext4magic / extundelete (result documented as it is)
 . /root/t/common.sh
 d=$(dev EXT4REC0001); mkfs.ext4 -q -L EXT4REC "$d"; mkdir -p /mnt/e; mount "$d" /mnt/e

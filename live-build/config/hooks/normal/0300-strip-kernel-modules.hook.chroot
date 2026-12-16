@@ -20,7 +20,7 @@ du -sk "$m" | sed 's/^/modules before (KiB): /'
 for d in drivers/gpu sound drivers/media drivers/net net/wireless net/bluetooth drivers/bluetooth drivers/infiniband \
          drivers/iio drivers/isdn drivers/nfc net/can drivers/net/can drivers/net/hamradio net/ax25 drivers/staging \
          drivers/video/backlight drivers/leds drivers/hwmon/ drivers/watchdog; do
-	[ -d "$m/$d" ] && { rm -rf "$m/$d"; echo "removed $d"; }
+	[ -d "$m/$d" ] && { rm -rf "${m:?}/${d:?}"; echo "removed $d"; }
 done
 du -sk "$m" | sed 's/^/modules after (KiB): /'
 depmod -a "$ver"

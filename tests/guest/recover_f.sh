@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4f: filesystems: mkfs + mount + write/read + fsck; LUKS2, VeraCrypt (2 ways), LVM, mdadm, BitLocker (no image)
 . /root/t/common.sh
 d=$(dev FSTEST000001); mkdir -p /mnt/f

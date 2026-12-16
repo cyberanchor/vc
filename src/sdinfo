@@ -51,7 +51,7 @@ python_free_bits() {
 	echo "$v"
 }
 ascii() {   # ascii HEX HI LO  (byte-aligned range)
-	local hex=$1 hi=$2 lo=$3 out= i b
+	local hex=$1 hi=$2 lo=$3 out='' i b
 	for ((i = hi; i > lo; i -= 8)); do
 		b=$(( $(python_free_bits "$hex" "$i" $((i - 7))) ))
 		if [ "$b" -ge 32 ] && [ "$b" -lt 127 ]; then out+=$(printf "\\x$(printf %02x "$b")"); else out+='?'; fi
@@ -120,7 +120,7 @@ decode() {   # decode TYPE CID CSD REPORTED_BYTES NAME
 
 read_sys() { [ -r "$1" ] && tr -d '\n' <"$1"; }
 
-CID= CSD= TYPE= SIZE= ARG=
+CID='' CSD='' TYPE='' SIZE='' ARG=''
 while [ $# -gt 0 ]; do
 	case $1 in
 		-h|--help) usage; exit 0 ;;

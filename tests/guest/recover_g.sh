@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4g: f3write/f3read on a small fs; f3probe --destructive on a real small disk and on a fake-capacity disk (dm zero tail)
 . /root/t/common.sh
 d=$(dev F3FS0000001); mkfs.vfat -F 32 $d >/dev/null; mkdir -p /mnt/f3; mount $d /mnt/f3

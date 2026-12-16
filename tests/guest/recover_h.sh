@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4h: nwipe --autonuke --nogui --method=zero
 . /root/t/common.sh
 d=$(dev NWIPE0000001); sz=$(blockdev --getsize64 $d)

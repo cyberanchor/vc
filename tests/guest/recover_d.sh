@@ -1,7 +1,8 @@
+#!/bin/bash
 # 4d: lost partition table (GPT and MBR), 3 partitions each: ext4 + NTFS + FAT -> testdisk / gpart
 . /root/t/common.sh
 mkparts() {  # mkparts DISK gpt|dos
-	local d=$1 lbl=$2 t1 t2 t3
+	local d=$1 lbl=$2
 	if [ "$lbl" = gpt ]; then printf 'label: gpt\n,48M,L\n,48M,0FC63DAF-8483-4772-8E79-3D69D8477DE4\n,,U\n' | sfdisk -q "$d" >/dev/null 2>&1
 	else printf 'label: dos\n,48M,83\n,48M,7\n,,c\n' | sfdisk -q "$d" >/dev/null 2>&1; fi
 	udevadm settle; sleep 1

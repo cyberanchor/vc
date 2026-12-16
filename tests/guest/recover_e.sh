@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4e: ddrescue on a device with unreadable sectors (dm error target)
 . /root/t/common.sh
 d=$(dev BADSRC00001); S=$(blockdev --getsz $d); B0=100000; BL=256

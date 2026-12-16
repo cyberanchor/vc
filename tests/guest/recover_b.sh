@@ -1,3 +1,4 @@
+#!/bin/bash
 # 4b: NTFS deleted files -> ntfsundelete
 . /root/t/common.sh
 d=$(dev NTFSREC0001); mkntfs -Q -q -L NTFSREC "$d"; mkdir -p /mnt/n; ntfs-3g "$d" /mnt/n

@@ -26,7 +26,7 @@ DEF_ENC=AES
 DEF_FS=ext4
 DEF_LABEL=vault
 
-if [ -t 1 ]; then R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; B=$'\e[1m'; N=$'\e[0m'; else R= G= Y= B= N=; fi
+if [ -t 1 ]; then R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; B=$'\e[1m'; N=$'\e[0m'; else R='' G='' Y='' B='' N=''; fi
 die()  { printf '%sError:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
 warn() { printf '%sWarning:%s %s\n' "$Y" "$N" "$*" >&2; }
 info() { printf '%s==>%s %s\n' "$G" "$N" "$*"; }
@@ -335,7 +335,7 @@ read_password() {   # read_password new|current
 }
 
 # parse common volume options into globals
-KEYFILE= PIM=$DEF_PIM HASH=$DEF_HASH ENC=$DEF_ENC FS=$DEF_FS LABEL=$DEF_LABEL RO= MNT=
+KEYFILE='' PIM=$DEF_PIM HASH=$DEF_HASH ENC=$DEF_ENC FS=$DEF_FS LABEL=$DEF_LABEL RO='' MNT=''
 parse_vol_opts() {
 	while [ $# -gt 0 ]; do
 		case $1 in
