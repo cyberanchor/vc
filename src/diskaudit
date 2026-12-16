@@ -162,7 +162,9 @@ nvme)
 		sp=$(awk -F: '/available_spare[^_]/ && !/threshold/{gsub(/[ %\t]/,"",$2); print $2; exit}' "$f")
 		st=$(awk -F: '/available_spare_threshold/{gsub(/[ %\t]/,"",$2); print $2; exit}' "$f")
 		if [ -n "$sp" ] && [ -n "$st" ]; then
-			if [ "$sp" -le "$st" ]; then verdict FAIL "available_spare $sp % <= threshold $st %"; else verdict OK "available_spare $sp % (threshold $st %)"; fi
+			if [ "$sp" -lt "$st" ]; then verdict FAIL "available_spare $sp % is below its threshold $st %"
+			elif [ "$sp" -eq "$st" ] && [ "$st" -gt 0 ]; then verdict WARN "available_spare $sp % has reached its threshold $st %"
+			else verdict OK "available_spare $sp % (threshold $st %)"; fi
 		fi
 	else
 		verdict WARN "nvme smart-log could not be read"
@@ -192,7 +194,8 @@ if [ -r "$sf" ]; then
 	else
 		verdict INFO "no SMART overall-health line (device or bridge without SMART)"
 	fi
-	attr() { awk -v id="$1" '$1==id {print $NF; exit}' "$sf"; }
+	# ATA attribute table only (ID# ATTRIBUTE_NAME ... RAW_VALUE): RAW_VALUE is column 10
+	attr() { awk -v id="$1" '/ATTRIBUTE_NAME/ {t=1; next} t && $1==id && NF>=10 {print $10; exit}' "$sf"; }
 	for pair in "5:Reallocated_Sector_Ct" "197:Current_Pending_Sector" "198:Offline_Uncorrectable"; do
 		v=$(attr "${pair%%:*}")
 		if [ -n "$v" ]; then
