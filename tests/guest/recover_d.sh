@@ -46,7 +46,21 @@ attempt() {
 	if [ "$before" = "$after" ]; then res "$name-table-geometry-identical" PASS; else res "$name-table-geometry-identical" FAIL "before: $(echo $before | tr '\n' ' ') after: $(echo $after | tr '\n' ' ')"; fi
 }
 G=$(dev GPTLOSS0001); M=$(dev MBRLOSS0001)
-attempt gpt-primary-wiped-gdisk-backup "$G" gpt wipe_gpt_primary "printf 'r\nb\nw\ny\n' | gdisk $G"
-attempt gpt-both-wiped-testdisk "$G" gpt wipe_gpt_both "yes '' | timeout 180 testdisk /log /cmd $G partition_gpt,analyze,search,write"
-attempt mbr-testdisk "$M" dos wipe_mbr "yes '' | timeout 180 testdisk /log /cmd $M partition_i386,analyze,search,write"
+# 1. GPT, only the primary table wiped: gdisk rebuilds it from the backup copy at the end of the disk
+attempt gpt-primary-wiped-gdisk "$G" gpt wipe_gpt_primary "printf 'w\ny\n' | gdisk $G"
+# 2. MBR wiped: gpart guesses the table from the filesystems and writes it (-W)
 attempt mbr-gpart "$M" dos wipe_mbr "gpart -W $M $M"
+# 3. testdisk non-interactive (/cmd): detection is checked on the quick-search output; writing is attempted too
+detect() {   # detect NAME DISK LABEL WIPE-FN TESTDISK-MODE : does the quick search list the 3 original start sectors?
+	local name=$1 d=$2 lbl=$3 wipe=$4 mode=$5 out n
+	umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; wipefs -a -q "$d" 2>/dev/null; dd if=/dev/zero of="$d" bs=1M count=2 status=none; rescan "$d"
+	mkparts "$d" $lbl; umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; $wipe "$d"; rescan "$d"
+	rm -f /root/testdisk.log
+	out=$(yes '' | timeout 120 testdisk /log /cmd "$d" $mode,analyze,search,write 2>&1 | tr -d '\033' | cat -v | tr '\r' '\n'); echo "$out" | grep -vE 'set_FAT|FAT: |recover_EXT2|Filesystem created' | grep -E '^\s+(Linux|MS Data|EFI|NTFS|FAT|ext4|Primary|Partition)|No partition|interface_write|Results|^[ ]+[A-Za-z].*[0-9]+ +[0-9]+ +[0-9]+' | head -20
+	n=0; for st in 2048 100352 198656; do grep -qE "^ +[A-Za-z].* $st +[0-9]+ +[0-9]+" /root/testdisk.log /dev/stdin <<<"$out" 2>/dev/null && n=$((n+1)); done
+	echo "testdisk search listed $n/3 of the original start sectors"
+	[ "$n" = 3 ] && res "$name-testdisk-search-finds-all-3-partitions" PASS "$n/3 start sectors listed" || res "$name-testdisk-search-finds-all-3-partitions" FAIL "$n/3"
+	rescan "$d"; if verify "$d"; then res "$name-testdisk-cmd-write-restores-table" PASS; else res "$name-testdisk-cmd-write-restores-table" FAIL "'write' after 'search' did not store the found partitions (testdisk 7.2 /cmd: 'No partition found or selected for recovery')"; fi
+}
+detect gpt-both-wiped "$G" gpt wipe_gpt_both partition_gpt
+detect mbr-wiped "$M" dos wipe_mbr partition_i386

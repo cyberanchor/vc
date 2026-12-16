@@ -2,5 +2,7 @@
 # Binary-stage hook (runs in the ISO tree, outside the chroot): remove bootloader leftovers the three-entry menu does not use
 # (splash image, GRUB theme, isolinux utilities/hardware-detection menu).
 set -e
-rm -rf binary/boot/grub/live-theme binary/boot/grub/splash.png binary/isolinux/splash.png binary/isolinux/utilities.cfg binary/isolinux/hdt.c32 binary/isolinux/memtest.cfg
-ls binary/isolinux binary/boot/grub
+# lb runs binary hooks with the ISO tree as the working directory on some versions and its parent on others
+[ -d binary ] && cd binary
+rm -rf boot/grub/live-theme boot/grub/splash.png isolinux/splash.png isolinux/utilities.cfg isolinux/hdt.c32 isolinux/memtest.cfg
+ls isolinux boot/grub
