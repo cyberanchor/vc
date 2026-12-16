@@ -35,7 +35,7 @@ Tools of the original wish list that are **not** on the ISO, with the reason: se
 2. **VCNVME Live - load to RAM (toram)**: the medium can be removed afterwards
 3. **VCNVME Live - forensic: all disks read-only**: kernel parameter `vcforensic`, `disk-rw /dev/X` lifts it for one disk
 
-The menu waits 3 seconds. Kernel parameters of every entry limit live-boot to the medium labelled `VCNVME_LIVE`.
+The menu waits 3 seconds. Every entry names the medium (`live-media=/dev/disk/by-label/VCNVME_LIVE`) and a small initramfs patch stops live-boot from scanning other disks.
 
 ## Quick start
 

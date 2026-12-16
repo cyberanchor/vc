@@ -50,6 +50,7 @@ done
 mkdir -p "$WORK/config/includes.chroot_after_packages/usr/share/vcnvme-live"
 install -m 0644 docs/nvme-secure-format.md "$WORK/config/includes.chroot_after_packages/usr/share/vcnvme-live/nvme-secure-format.md"
 echo "$VERSION" > "$WORK/config/includes.chroot_after_packages/usr/share/vcnvme-live/VERSION"
+install -m 0644 patches/live-boot-media-only.sed "$WORK/config/includes.chroot_after_packages/usr/share/vcnvme-live/"
 
 if [ "$FETCH" = 1 ]; then
 	echo "==> fetching and verifying VeraCrypt"

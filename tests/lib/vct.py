@@ -48,6 +48,12 @@ class Guest:
         self.c.sendline("export PS1='VCP> ' TERM=dumb; stty -echo cols 200; bind 'set enable-bracketed-paste off'")
         self.c.expect(r'VCP> $', timeout=60)
         self.c.sendline('echo'); self.c.expect(r'VCP> $', timeout=60)
+        # guard against a false start: the initramfs rescue shell also answers echo
+        self.c.sendline('echo PID1=$(cat /proc/1/comm)'); self.c.expect(r'PID1=(\S+)', timeout=30); pid1 = self.c.match.group(1)
+        self.c.expect(r'VCP> $', timeout=30)
+        if pid1 != 'systemd':
+            self.note('ABORT: PID 1 is %r, not systemd - the system did not boot (initramfs shell?)' % pid1)
+            raise RuntimeError('guest is not running the live system (PID 1 = %s)' % pid1)
 
     def run(self, cmd, t=300):
         self.note('CMD: ' + cmd)

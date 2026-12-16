@@ -32,7 +32,7 @@ g.wait_shell(900)
 t0 = time.time()
 out = g.run('cat /proc/cmdline')
 g.check('cmdline-matches-entry', ('vcforensic' in out) == (entry == 'forensic'), out.strip()[-120:])
-g.check('cmdline-has-restricted-live-media', 'live-media=/dev/disk/by-label/VCNVME_LIVE' in out and 'live-media-timeout=3600' in out)
+g.check('cmdline-names-the-live-medium', 'live-media=/dev/disk/by-label/VCNVME_LIVE' in out)
 out = g.run('findmnt -rno SOURCE,TARGET,FSTYPE /run/live/medium /run/live/rootfs 2>&1; lsblk -o NAME,SIZE,RO,FSTYPE,SERIAL')
 g.note('live medium mount above')
 time.sleep(max(0, 125 - (time.time() - t0)))
@@ -60,6 +60,10 @@ lines = [l for l in out.strip().splitlines() if l.strip() not in ('END',) and no
 g.check('no-attached-disk-mounted', not lines, str(lines))
 out = g.run('systemctl list-units --all --no-legend | grep -iE "fsck|swap|lvm2|mdadm|md[0-9]|cryptsetup|udisks|fstrim|smartd|e2scrub" | head -20; echo END')
 g.note('storage-related units above (masked/inactive expected)')
+out = g.run("dmesg | grep -E 'EXT4-fs|XFS \\(|BTRFS|ntfs|NTFS|FAT-fs|ISO 9660|SQUASHFS|squashfs|F2FS|mounted filesystem|recovery' | head -20; echo END")
+g.note('filesystem kernel messages above: only the live medium (iso9660/squashfs/overlay) may appear')
+bad = [l for l in out.splitlines() if re.search(r'EXT4-fs|XFS|BTRFS|NTFS|ntfs|FAT-fs|F2FS|recovery', l)]
+g.check('no-kernel-filesystem-mount-of-attached-disks', not bad, str(bad[:3]))
 if entry == 'forensic':
     out = g.run('for d in $(lsblk -nrpo NAME,TYPE | awk \'$2=="disk" || $2=="part"{print $1}\'); do echo "$d $(blockdev --getro $d)"; done')
     rows = [l.split() for l in out.strip().splitlines() if l.startswith('/dev/')]

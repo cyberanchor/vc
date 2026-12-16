@@ -21,7 +21,7 @@ g.check('grub-entry-titles', [t for t, _ in ge] == ['VCNVME Live (default)', 'VC
 g.check('isolinux-live.cfg-has-exactly-3-entries', len(ie) == 3, str([x[1] for x in ie]))
 g.check('only-entry-3-is-forensic', ['vcforensic' in (x[2] or '') for x in ie] == [False, False, True] and ['vcforensic' in (t[1] or '') for t in ge] == [False, False, True])
 g.check('only-entry-2-is-toram', [' toram' in (x[2] or '') for x in ie] == [False, True, False])
-g.check('all-entries-restrict-live-media', all('live-media=/dev/disk/by-label/VCNVME_LIVE' in (x[2] or '') and 'live-media-timeout=3600' in (x[2] or '') for x in ie) and all('live-media-timeout=3600' in (t[1] or '') for t in ge))
+g.check('all-entries-name-the-live-medium', all('live-media=/dev/disk/by-label/VCNVME_LIVE' in (x[2] or '') for x in ie) and all('live-media=/dev/disk/by-label/VCNVME_LIVE' in (t[1] or '') for t in ge))
 g.check('timeouts-about-3s', 'set timeout=3' in open(W + '/grub.cfg').read() and re.search(r'^timeout 30', open(W + '/isolinux.cfg').read(), re.M) is not None)
 g.check('quiet-low-loglevel-no-splash', all(' quiet' in (x[2] or '') and 'loglevel=3' in (x[2] or '') and 'splash' not in (x[2] or '') for x in ie))
 def shot(name):

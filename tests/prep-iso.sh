@@ -18,6 +18,6 @@ ls -l test.iso; grep -c ttyS0 grub.test.cfg live.test.cfg
 n=0
 for name in default toram forensic; do
 	n=$((n+1))
-	awk -v n=$n '/^[[:space:]]*linux[[:space:]]/{c++; if(c==n){$1="";$2="";sub(/^ +/,""); print; exit}}' grub.cfg > "cmdline.$name"
+	awk -v n=$n '/^[[:space:]]*linux[[:space:]]/{c++; if(c==n){$1="";$2="";sub(/^ +/,""); print; exit}}' grub.cfg | sed 's/ findiso=\${iso_path}//' > "cmdline.$name"   # GRUB expands the empty variable
 	echo "cmdline.$name: $(cat cmdline.$name)"
 done

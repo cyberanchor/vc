@@ -30,6 +30,7 @@ What happens:
 - The kernel and initrd are also copied to `/boot` inside the squashfs; `config/rootfs/excludes` removes them from the
   squashfs (live-boot uses the copies in `/live` on the medium). `lb binary_rootfs` runs before `binary_linux-image`,
   which copies from `chroot/boot`, so excluding them from the squashfs does not affect the `/live` copies.
+- `patches/live-boot-media-only.sed` is applied by an initramfs hook (see patches/README.md).
 - Boot menus are fully replaced in `config/bootloaders` (grub-pc/grub.cfg for UEFI and BIOS GRUB, isolinux for BIOS).
 - Secure Boot: live-build uses Debian's signed shim and `grub-efi-amd64-signed`; no keys of ours are involved.
 - Not reproducible bit-for-bit (timestamps, package updates between builds); `.packages` records what was installed.

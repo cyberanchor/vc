@@ -11,4 +11,10 @@ cp /etc/udev/rules.d/00-vcnvme-forensic.rules "${DESTDIR}/etc/udev/rules.d/"
 for d in usr/lib/udev/rules.d lib/udev/rules.d etc/udev/rules.d; do
 	rm -f "${DESTDIR}/$d"/64-md-raid-assembly.rules "${DESTDIR}/$d"/69-dm-lvm.rules "${DESTDIR}/$d"/*lvm*.rules 2>/dev/null
 done
+# live-boot: look only at the medium named by live-media= (see patches/README.md)
+f="${DESTDIR}/usr/lib/live/boot/9990-misc-helpers.sh"
+[ -f "$f" ] || f="${DESTDIR}/lib/live/boot/9990-misc-helpers.sh"
+[ -f "$f" ] || { echo "vcnvme hook: live-boot helpers not found in the initramfs" >&2; exit 1; }
+sed -i -f /usr/share/vcnvme-live/live-boot-media-only.sed "$f"
+grep -q 'vcnvme-live patch' "$f" || { echo "vcnvme hook: live-boot patch did not apply (upstream changed?)" >&2; exit 1; }
 exit 0
