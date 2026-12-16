@@ -56,13 +56,13 @@ out = g.run('lvs --noheadings -o lv_name,lv_attr 2>&1; echo END')
 g.check('no-active-lv', not re.search(r'lvtest\s+\S{4}a', out), out.strip()[:200])
 out = g.run("findmnt -rno SOURCE,TARGET | grep -E '^/dev/(vd|nvme|mmcblk|sd|dm-|md)' ; echo END")
 live = g.run("lsblk -dno NAME,SERIAL | awk '$2==\"LIVESTICK1\"{print $1}'").strip().splitlines()[-1].strip()
-lines = [l for l in out.strip().splitlines() if l.strip() not in ('END',) and not l.startswith('/dev/%s' % live)]
+lines = [l for l in out.strip().splitlines() if l.strip() not in ('', 'END') and not l.startswith('/dev/%s' % live)]
 g.check('no-attached-disk-mounted', not lines, str(lines))
 out = g.run('systemctl list-units --all --no-legend | grep -iE "fsck|swap|lvm2|mdadm|md[0-9]|cryptsetup|udisks|fstrim|smartd|e2scrub" | head -20; echo END')
 g.note('storage-related units above (masked/inactive expected)')
-out = g.run("dmesg | grep -E 'EXT4-fs|XFS \\(|BTRFS|ntfs|NTFS|FAT-fs|ISO 9660|SQUASHFS|squashfs|F2FS|mounted filesystem|recovery' | head -20; echo END")
+out = g.run("dmesg | grep -E 'EXT4-fs|XFS \\(|BTRFS|ntfs|NTFS|FAT-fs|ISO 9660|SQUASHFS|squashfs|F2FS|mounted filesystem|journal' | head -20; echo END")
 g.note('filesystem kernel messages above: only the live medium (iso9660/squashfs/overlay) may appear')
-bad = [l for l in out.splitlines() if re.search(r'EXT4-fs|XFS|BTRFS|NTFS|ntfs|FAT-fs|F2FS|recovery', l)]
+bad = [l for l in out.splitlines() if re.search(r'EXT4-fs|XFS \(|BTRFS|NTFS|ntfs|FAT-fs|F2FS|journal', l)]
 g.check('no-kernel-filesystem-mount-of-attached-disks', not bad, str(bad[:3]))
 if entry == 'forensic':
     out = g.run('for d in $(lsblk -nrpo NAME,TYPE | awk \'$2=="disk" || $2=="part"{print $1}\'); do echo "$d $(blockdev --getro $d)"; done')
