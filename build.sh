@@ -32,7 +32,7 @@ if [ -z "$ENGINE" ]; then
 fi
 IMG=${VCNVME_LB_IMAGE:-vcnvme-live-lb}
 WORK=$OUT/work
-mkdir -p "$OUT" "$OUT/cache"
+mkdir -p "$OUT"
 echo "==> engine: $ENGINE, version $VERSION, output: $OUT"
 
 echo "==> building container image $IMG"
@@ -40,6 +40,8 @@ echo "==> building container image $IMG"
 
 echo "==> preparing work directory"
 rm -rf "$WORK"; mkdir -p "$WORK"
+# live-build hard-links cached packages, so the cache must live on the same file system as the work dir
+[ -d "$OUT/cache" ] && mv "$OUT/cache" "$WORK/cache"
 cp -a live-build/auto live-build/config "$WORK/"
 mkdir -p "$WORK/config/includes.chroot_after_packages/usr/local/sbin"
 for t in vcnvme diskaudit sdinfo rescue-help disk-rw; do
@@ -56,8 +58,9 @@ if [ "$FETCH" = 1 ]; then
 fi
 
 echo "==> lb config + lb build (privileged container; this takes a while)"
-"$ENGINE" run --rm --privileged -v "$WORK:/b:Z" -v "$OUT/cache:/b/cache:Z" -w /b "$IMG" bash -c 'set -e; lb config; lb build'
+"$ENGINE" run --rm --privileged -v "$WORK:/b:Z" -w /b "$IMG" bash -c 'set -e; lb config; lb build'
 
+rm -rf "$OUT/cache"; [ -d "$WORK/cache" ] && cp -a "$WORK/cache" "$OUT/cache"
 iso=$(ls "$WORK"/*.iso | head -n1)
 name=vcnvme-live-$VERSION-amd64
 cp "$iso" "$OUT/$name.iso"
