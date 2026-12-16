@@ -448,6 +448,10 @@ echo test &gt; /mnt/vault/.check &amp;&amp; cat /mnt/vault/.check &amp;&amp; rm 
 <span class="c"># 4) размонтировать (ВАЖНО: том размонтируется по пути тома или точке монтирования)</span>
 umount /mnt/vault
 veracrypt -t -u "$DEV"                   <span class="c"># или: veracrypt -t -u /mnt/vault</span></pre>
+<div class="note"><b>Размонтирование: <code>-u</code> / <code>--unmount</code>.</b> Ключ <code>-d</code> / <code>--dismount</code> в 1.26.x
+считается устаревшим: <code>veracrypt -t --help</code> печатает «Unmount volume (deprecated: use 'unmount')». Он пока работает,
+но используйте <code>-u</code>. Без аргумента <code>veracrypt -t -u</code> размонтирует все тома; <code>-u /mnt/vault</code> заодно
+размонтирует и файловую систему, поэтому отдельный <code>umount</code> перед ним не обязателен (проверено).</div>
 <div class="warn"><b>Нюанс (проверено):</b> <code>veracrypt -t -u /dev/mapper/veracrypt1</code> выдаёт
 «No such volume is mounted» — размонтировать надо по <b>пути тома</b> (<code>-u /dev/sdX</code>) или
 по <b>точке монтирования</b> (<code>-u /mnt/vault</code>).</div>
