@@ -46,10 +46,10 @@ attempt() {
 	if [ "$before" = "$after" ]; then res "$name-table-geometry-identical" PASS; else res "$name-table-geometry-identical" FAIL "before: $(echo $before | tr '\n' ' ') after: $(echo $after | tr '\n' ' ')"; fi
 }
 G=$(dev GPTLOSS0001); M=$(dev MBRLOSS0001)
-# 1. GPT, only the primary table wiped: gdisk rebuilds it from the backup copy at the end of the disk
-attempt gpt-primary-wiped-gdisk "$G" gpt wipe_gpt_primary "printf 'w\ny\n' | gdisk $G"
+# 1. GPT, only the primary table wiped: sgdisk -e rewrites it from the backup copy at the end of the disk (gdisk's menu is not scriptable reliably)
+attempt gpt-primary-wiped-sgdisk "$G" gpt wipe_gpt_primary "sgdisk -e $G; sgdisk -v $G"
 # 2. MBR wiped: gpart guesses the table from the filesystems and writes it (-W)
-attempt mbr-gpart "$M" dos wipe_mbr "gpart -W $M $M"
+attempt mbr-gpart "$M" dos wipe_mbr "timeout 400 gpart -W $M $M"
 # 3. testdisk non-interactive (/cmd): detection is checked on the quick-search output; writing is attempted too
 detect() {   # detect NAME DISK LABEL WIPE-FN TESTDISK-MODE : does the quick search list the 3 original start sectors?
 	local name=$1 d=$2 lbl=$3 wipe=$4 mode=$5 out n
