@@ -10,6 +10,9 @@ a = qlib.base(mem=2048)
 if mode == 'cd': a += qlib.live_cdrom(W + '/test.iso')
 else:
     a += qlib.direct(W + '/vmlinuz', W + '/initrd.img', open(W + '/cmdline.default').read().strip() + ' console=ttyS0,115200 ' + extra) + qlib.usbbus() + qlib.usb(W + '/iso.iso', 'live', 'LIVESTICK1', ro=True)
+if os.environ.get('EXPLORE_DISKS'):
+    for i in range(int(os.environ['EXPLORE_DISKS'])):
+        os.system('rm -f /w/ex%d.img; truncate -s 192M /w/ex%d.img' % (i, i)); a += qlib.virtio('/w/ex%d.img' % i, 'x%d' % i, 'EXPLORE%02d' % i)
 c = pexpect.spawn(a[0], a[1:], encoding='utf-8', codec_errors='replace', timeout=240)
 c.logfile_read = sys.stdout
 c.expect([r'\(initramfs\) ', r'login: ', r'# $', 'RDYNOW'], timeout=300)

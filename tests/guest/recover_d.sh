@@ -24,25 +24,29 @@ verify() {   # verify DISK -> 0 when the 3 filesystems mount and files hash iden
 	done
 	umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; return $ok
 }
-for kind in gpt mbr; do
-	if [ $kind = gpt ]; then d=$(dev GPTLOSS0001); lbl=gpt; else d=$(dev MBRLOSS0001); lbl=dos; fi
-	mkparts "$d" $lbl; echo "== $kind original table:"; sfdisk -d "$d" | grep -E '^/dev|label' ; sfdisk -d "$d" > /tmp/table-$kind.orig
+wipe_gpt_primary() { dd if=/dev/zero of="$1" bs=512 count=34 status=none; }
+wipe_gpt_both() { local sz; sz=$(blockdev --getsz "$1"); dd if=/dev/zero of="$1" bs=512 count=34 status=none; dd if=/dev/zero of="$1" bs=512 seek=$((sz-33)) count=33 status=none; }
+wipe_mbr() { dd if=/dev/zero of="$1" bs=512 count=1 status=none; }
+rescan() { blockdev --rereadpt "$1" 2>/dev/null; udevadm settle; sleep 1; }
+geom() { sfdisk -d "$1" 2>/dev/null | grep -E '^/dev' | sed -E 's/,? *(uuid|name)="?[^,]*"?//g; s/ *: */:/' | sed -E 's#^/dev/[a-z0-9]+([0-9]):#p\1:#'; }
+# attempt NAME DISK LABEL WIPE-FN RESTORE-COMMAND: build 3 partitions + files, wipe, restore, verify mounts + hashes + table geometry
+attempt() {
+	local name=$1 d=$2 lbl=$3 wipe=$4 restore=$5 before after
 	umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null
-	sz=$(blockdev --getsz $d)
-	if [ $kind = gpt ]; then dd if=/dev/zero of=$d bs=512 count=34 status=none; dd if=/dev/zero of=$d bs=512 seek=$((sz-33)) count=33 status=none
-	else dd if=/dev/zero of=$d bs=512 count=1 status=none; fi      # MBR: table lives in sector 0
-	blockdev --rereadpt $d 2>/dev/null; udevadm settle
-	echo "== $kind table zapped:"; lsblk $d; sfdisk -d $d 2>&1 | head -2
-	[ -b "${d}1" ] && res $kind-table-really-gone FAIL || res $kind-table-really-gone PASS
-	echo "== testdisk"
-	if [ $kind = gpt ]; then mode=partition_gpt; else mode=partition_i386; fi
-	testdisk /log /cmd $d $mode,analyze,search,write 2>&1 | tail -25
-	verify $d && res testdisk-restores-$kind PASS "3 filesystems mounted, 6/6 files identical" || res testdisk-restores-$kind FAIL
-	sfdisk -d $d | grep -E '^/dev' | sed 's/,\s*uuid=[^,]*//; s/name="[^"]*",\? *//' | head -4 > /tmp/table-$kind.new; grep -E '^/dev' /tmp/table-$kind.orig | sed 's/,\s*uuid=[^,]*//; s/name="[^"]*",\? *//' | head -4 > /tmp/table-$kind.o2
-	diff /tmp/table-$kind.o2 /tmp/table-$kind.new >/dev/null && res $kind-table-geometry-identical PASS || { res $kind-table-geometry-identical FAIL "see diff"; diff /tmp/table-$kind.o2 /tmp/table-$kind.new; }
-done
-# gpart as the second tool on the MBR disk
-d=$(dev MBRLOSS0001); dd if=/dev/zero of=$d bs=512 count=1 status=none; blockdev --rereadpt $d 2>/dev/null; udevadm settle
-echo "== gpart guess"; gpart $d 2>&1 | tail -15
-gpart $d 2>&1 | grep -c 'Primary' | sed 's/^/gpart primary guesses: /'
-n=$(gpart $d 2>&1 | grep -c 'Primary'); [ "$n" -ge 3 ] && res gpart-guesses-3-partitions PASS "$n guesses" || res gpart-guesses-3-partitions FAIL "$n guesses"
+	wipefs -a -q "$d" 2>/dev/null; dd if=/dev/zero of="$d" bs=1M count=2 status=none; rescan "$d"
+	mkparts "$d" $lbl; before=$(geom "$d"); echo "== $name: original table:"; echo "$before"
+	umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null
+	$wipe "$d"; rescan "$d"
+	echo "== $name: table zapped:"; lsblk -no NAME "$d" | tr '\n' ' '; echo
+	[ -b "${d}1" ] && res "$name-table-really-gone" FAIL || res "$name-table-really-gone" PASS
+	echo "== $name: restore: $restore"
+	eval "$restore" 2>&1 | tail -20
+	rescan "$d"; after=$(geom "$d")
+	if verify "$d"; then res "$name-restores-filesystems-and-files" PASS "3 filesystems mounted, 6/6 files sha256-identical"; else res "$name-restores-filesystems-and-files" FAIL "tool did not recover a usable table"; fi
+	if [ "$before" = "$after" ]; then res "$name-table-geometry-identical" PASS; else res "$name-table-geometry-identical" FAIL "before: $(echo $before | tr '\n' ' ') after: $(echo $after | tr '\n' ' ')"; fi
+}
+G=$(dev GPTLOSS0001); M=$(dev MBRLOSS0001)
+attempt gpt-primary-wiped-gdisk-backup "$G" gpt wipe_gpt_primary "printf 'r\nb\nw\ny\n' | gdisk $G"
+attempt gpt-both-wiped-testdisk "$G" gpt wipe_gpt_both "yes '' | timeout 180 testdisk /log /cmd $G partition_gpt,analyze,search,write"
+attempt mbr-testdisk "$M" dos wipe_mbr "yes '' | timeout 180 testdisk /log /cmd $M partition_i386,analyze,search,write"
+attempt mbr-gpart "$M" dos wipe_mbr "gpart -W $M $M"
