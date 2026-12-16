@@ -9,7 +9,7 @@ res() { printf 'RESULT %s %s %s\n' "$1" "$2" "${3:-}"; }
 # okif NAME COMMAND...  - PASS when the command succeeds
 okif() { local n=$1; shift; if "$@"; then res "$n" PASS; else res "$n" FAIL "rc=$?"; fi; }
 # count_recovered DIR FILE...: how many of the named payload files have a sha256-identical copy somewhere under DIR; prints "k/N"
-FILES5="photo1.jpg photo2.jpg pic.png doc.pdf arch.zip"
+FILES5="photo1.jpg photo2.jpg pic.png doc.pdf arch.zip"; export FILES5
 count_recovered() {
 	local dir=$1 k=0 n=0 f h; shift
 	find "$dir" -type f -exec sha256sum {} + 2>/dev/null | cut -d' ' -f1 | sort -u > /tmp/recovered.hashes
