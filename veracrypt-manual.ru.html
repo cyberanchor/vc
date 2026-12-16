@@ -394,6 +394,37 @@ unset HPASS</pre>
 <code>--encryption=AES: command not found</code> (воспроизведено, <code>tests/logs/</code>). Комментарии пишите отдельной строкой выше команды
 или после последней строки без <code>\</code>.</div>
 
+
+<h3>5.5. Что делать после создания скрытого тома (проверено на 1.26.31)</h3>
+<pre><span class="c"># 1) ФС скрытого тома: открыть его своим паролем, создать ext4, положить данные</span>
+read -rsp 'Пароль скрытого тома: ' HPASS; echo
+printf '%s' "$HPASS" | veracrypt -t --stdin --non-interactive \
+  --mount "$DEV" --filesystem=none --pim="$PIM" --keyfiles="$K1,$K2"
+unset HPASS
+mkfs.ext4 -m 0 -L hidden /dev/mapper/veracrypt1
+mkdir -p /mnt/vault; mount /dev/mapper/veracrypt1 /mnt/vault     <span class="c"># ... положить секретные файлы ...</span>
+umount /mnt/vault; veracrypt -t -u "$DEV"
+
+<span class="c"># 2) ВНЕШНИЙ том смонтировать с защитой скрытого: сначала спросит пароль внешнего, потом скрытого</span>
+veracrypt -t --protect-hidden=yes --pim="$PIM" --keyfiles="$K1,$K2" \
+  --protection-pim="$PIM" --protection-keyfiles="$K1,$K2" --filesystem=none "$DEV"
+veracrypt -t -l -v                         <span class="c"># Virtual Device: /dev/loopN, Hidden Volume Protected: Yes</span>
+
+<span class="c"># 3) ФС внешнего тома — FAT32 (или exFAT: mkfs.exfat -L OUTER), НЕ ext4 (объяснение ниже); N — номер из «Virtual Device»</span>
+mkfs.vfat -F 32 -n OUTER /dev/loopN
+mkdir -p /mnt/outer; mount /dev/loopN /mnt/outer                  <span class="c"># ... залить «отвлекающие» файлы ...</span>
+umount /mnt/outer; veracrypt -t -u "$DEV"</pre>
+<div class="warn"><b>С защитой скрытого блочного устройства <code>/dev/mapper/veracryptN</code> нет:</b> VeraCrypt переключается
+на FUSE-драйвер, а виртуальное устройство — это <code>/dev/loopN</code> (см. <code>veracrypt -t -l -v</code>).
+<b>Не создавайте на внешнем томе ext4 (как советовала первая редакция).</b> <code>mkfs.ext4</code> пишет метаданные по всему устройству
+(резервные суперблоки, журнал), доходит до области скрытого тома, срабатывает защита, запись блокируется
+(<code>I/O error</code> в <code>dmesg</code>, <code>mkfs.ext4: Input/output error</code>), а при размонтировании VeraCrypt
+предупреждает «Data were attempted to be saved to the hidden volume area». Скрытый том при этом остаётся цел, но внешняя ФС не создана
+(по документации <code>veracrypt -t --help</code> после такого срабатывания том переключается в режим «только чтение»).
+FAT32 и exFAT пишут метаданные в начале устройства — <code>mkfs.vfat -F 32</code> и <code>mkfs.exfat</code> проходят (проверено; <code>mkfs.vfat</code> — из пакета dosfstools, <code>mkfs.exfat</code> — из exfatprogs). NTFS не проверялся.
+Дальше внешний том всегда монтируйте с <code>--protect-hidden=yes</code>: когда данные доберутся до области скрытого тома, VeraCrypt
+заблокирует запись (<code>Hidden Volume Protected: Yes (damage prevented!)</code>), и скрытый том не пострадает; иначе запись затрёт скрытый том.</div>
+
 <!-- ================= 6 ================= -->
 <h2 id="p6">6. ext4 внутри тома и монтирование через консоль</h2>
 
