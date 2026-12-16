@@ -11,7 +11,7 @@ smartctl -a ${n%n1} 2>&1 | head -25 | tee /tmp/smart-nvme.out
 grep -qiE 'NVMe|Model Number' /tmp/smart-nvme.out && res smartctl-a-nvme PASS "$(grep -E 'Model Number|Serial Number' /tmp/smart-nvme.out | tr -s ' ' | tr '\n' ';')" || res smartctl-a-nvme FAIL
 nvme smart-log ${n%n1} 2>&1 | head -20 | tee /tmp/nvme-smart.out
 grep -q 'critical_warning' /tmp/nvme-smart.out && res nvme-smart-log PASS "$(grep -E 'critical_warning|temperature' /tmp/nvme-smart.out | tr -s ' ' | tr '\n' ';')" || res nvme-smart-log FAIL
-for x in $s $n; do rm -rf /tmp/aud; diskaudit $x -o /tmp/aud > /tmp/aud.out 2>&1; echo "diskaudit $x rc=$?"; cat /tmp/aud.out | head -30; ls /tmp/aud/*/ | head -40; done
+rm -rf /tmp/aud; for x in $s $n; do diskaudit $x -o /tmp/aud > /tmp/aud.out 2>&1; echo "diskaudit $x rc=$?"; cat /tmp/aud.out | head -30; ls /tmp/aud/*/ | head -40; done
 f=$(ls -d /tmp/aud/*nvme* 2>/dev/null | head -1); [ -n "$f" ] && grep -q '\[OK\]' $f/summary.txt && grep -q 'nvme-smart-log.txt' <(ls $f) && res diskaudit-nvme-summary-and-files PASS "$(grep -c '^\[' $f/summary.txt) verdict lines" || res diskaudit-nvme-summary-and-files FAIL
 f=$(ls -d /tmp/aud/*-"$(basename "$s")"-* 2>/dev/null | head -1); [ -n "$f" ] && [ -s "$f/hdparm-I.txt" ] && [ -s "$f/summary.txt" ] && res diskaudit-sata-summary-and-files PASS || res diskaudit-sata-summary-and-files FAIL
 grep -rEl 'refused' /tmp/aud/*/refused.txt 2>/dev/null && res diskaudit-guard-refused-nothing FAIL || res diskaudit-guard-refused-nothing PASS
