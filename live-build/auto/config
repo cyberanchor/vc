@@ -18,6 +18,7 @@ lb config noauto \
   --uefi-secure-boot enable \
   --debian-installer none \
   --firmware-chroot false --firmware-binary false \
+  --debootstrap-options "--variant=minbase" \
   --apt-indices false --apt-recommends false --apt-source-archives false \
   --chroot-squashfs-compression-type xz \
   --linux-flavours amd64 \

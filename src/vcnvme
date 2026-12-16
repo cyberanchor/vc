@@ -477,7 +477,7 @@ cmd_wizard() {
 	fi
 }
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set /{/^set /!p}' "$0" | sed 's/^# \{0,1\}//'; }
 
 main() {
 	local c=${1:-wizard}; [ $# -gt 0 ] && shift
