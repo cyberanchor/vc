@@ -132,6 +132,13 @@ confirm_destroy() {
 
 refuse_busy() { local r; if r=$(busy_reason "$1"); then die "$1 must not be touched: $r"; fi; }
 
+# refuse_readonly DISK: every write command would fail on a read-only disk (forensic boot entry
+# or a write-protected medium); say so before asking anything.
+refuse_readonly() {
+	local ro; ro=$(blockdev --getro "$1" 2>/dev/null || echo 0)
+	[ "$ro" != 1 ] || die "$1 is read-only (forensic boot entry or write-protected). To allow writing to this one disk run: disk-rw $1"
+}
+
 # ---------------------------------------------------------------- nvme -----
 num() { local v=${1//[[:space:]]/}; [ -n "$v" ] || v=0; printf '%d' "$((v))"; }
 idf() { nvme "$1" "$2" 2>/dev/null | awk -F: -v k="$3" '{f=$1; gsub(/[ \t]/,"",f)} f==k {gsub(/[ \t]/,"",$2); print $2; exit}'; }
@@ -279,7 +286,7 @@ cmd_erase() {
 	local dev method=auto
 	dev=$(resolve_disk "$1"); shift
 	while [ $# -gt 0 ]; do case $1 in --method) method=${2:?}; shift 2 ;; --method=*) method=${1#*=}; shift ;; *) die "unexpected argument: $1" ;; esac; done
-	need_root; refuse_busy "$dev"
+	need_root; refuse_busy "$dev"; refuse_readonly "$dev"
 	local methods=()
 	if is_nvme "$dev"; then
 		need_cmd nvme
@@ -351,7 +358,7 @@ mapper_of() { local l; l=$(veracrypt -t -l "$1" 2>/dev/null || true); awk -v d="
 cmd_create() {
 	local dev; dev=$(resolve_disk "$1"); shift
 	parse_vol_opts "$@"; [ -z "$MNT" ] || die "unexpected argument: $MNT"
-	need_root; need_cmd veracrypt; refuse_busy "$dev"
+	need_root; need_cmd veracrypt; refuse_busy "$dev"; refuse_readonly "$dev"
 	case $(field LOG-SEC "$dev") in 512|4096) ;; *) die "VeraCrypt supports 512- and 4096-byte sectors, this disk has $(field LOG-SEC "$dev")" ;; esac
 	if [ "$HASH" = Argon2id ] || [ "$HASH" = argon2id ]; then
 		local need avail; need=$(( $(argon2_mib "$PIM") + 256 )); avail=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1024 ))
@@ -398,6 +405,9 @@ cmd_mount() {
 	local opts=( --pim="$PIM" --keyfiles="$KEYFILE" )
 	[ "$FS" = auto ] || opts+=( --filesystem="$FS" )
 	[ -n "$RO" ] && opts+=( -m ro )
+	if [ -z "$RO" ] && [ "$(blockdev --getro "$dev" 2>/dev/null || echo 0)" = 1 ]; then
+		die "$dev is read-only (forensic boot entry or write-protected): mount with --ro, or allow writing to this one disk: disk-rw $dev"
+	fi
 	read_password current
 	printf '%s\n' "$PASS" | run veracrypt -t --non-interactive --stdin --mount "$dev" "$MNT" "${opts[@]}"
 	PASS=
@@ -418,6 +428,7 @@ cmd_passwd() {
 	parse_vol_opts "$@"; [ -z "$MNT" ] || die "unexpected argument: $MNT"
 	need_root; need_cmd veracrypt
 	vc_mounted "$dev" && die "unmount the volume first: vcnvme umount ${dev#/dev/}"
+	refuse_readonly "$dev"
 	local kf=()
 	if [ -n "$KEYFILE" ]; then [ -r "$KEYFILE" ] || die "no such keyfile: $KEYFILE"; kf=( --keyfiles="$KEYFILE" ); fi
 	cat <<-EOT
@@ -464,7 +475,7 @@ cmd_wizard() {
 	cmd_list; echo
 	local d dev
 	read -r -p "Which disk to use (for example nvme0n1 or sdb)? " d
-	dev=$(resolve_disk "$d"); refuse_busy "$dev"
+	dev=$(resolve_disk "$d"); refuse_busy "$dev"; refuse_readonly "$dev"
 	echo; cmd_info "$dev"; echo
 	confirm_destroy "$dev" "WIZARD: erase + new volume"
 	if ask_yes "1/3 Erase the disk in hardware (sanitize/format; TRIM for USB)?"; then cmd_erase "$dev"; fi
