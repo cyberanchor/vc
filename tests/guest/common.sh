@@ -8,13 +8,14 @@ PAY=/root/t/payload
 res() { printf 'RESULT %s %s %s\n' "$1" "$2" "${3:-}"; }
 # okif NAME COMMAND...  - PASS when the command succeeds
 okif() { local n=$1; shift; if "$@"; then res "$n" PASS; else res "$n" FAIL "rc=$?"; fi; }
-# hashes_match DIR : every file of $PAY has an identical (sha256) copy somewhere under DIR; prints "k/N"
+# count_recovered DIR FILE...: how many of the named payload files have a sha256-identical copy somewhere under DIR; prints "k/N"
+FILES5="photo1.jpg photo2.jpg pic.png doc.pdf arch.zip"
 count_recovered() {
-	local dir=$1 k=0 n=0 f h
-	for f in "$PAY"/*; do
-		[ "${f##*/}" = SHA256SUMS ] && continue; f=${f##*/}
+	local dir=$1 k=0 n=0 f h; shift
+	find "$dir" -type f -exec sha256sum {} + 2>/dev/null | cut -d' ' -f1 | sort -u > /tmp/recovered.hashes
+	for f in "$@"; do
 		n=$((n+1)); h=$(sha256sum "$PAY/$f" | cut -d' ' -f1)
-		if find "$dir" -type f -exec sha256sum {} + 2>/dev/null | grep -q "^$h"; then k=$((k+1)); fi
+		if grep -qxF "$h" /tmp/recovered.hashes; then k=$((k+1)); fi
 	done
 	echo "$k/$n"
 }

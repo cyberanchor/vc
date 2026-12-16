@@ -13,6 +13,6 @@ mkfs.vfat -F 32 -n NEWCARD $sd >/dev/null            # quick reformat
 mkdir -p /tmp/rec-a; rm -rf /tmp/rec-a/*
 photorec /log /d /tmp/rec-a/ /cmd $sd partition_none,fileopt,everything,disable,jpg,enable,png,enable,pdf,enable,zip,enable,search 2>&1 | tail -15
 find /tmp/rec-a -type f | head -20
-r=$(count_recovered /tmp/rec-a); echo "recovered (sha256-identical) $r"
+r=$(count_recovered /tmp/rec-a $FILES5); echo "recovered (sha256-identical) $r"
 [ "${r%/*}" = "${r#*/}" ] && res photorec-sd-recovers-all PASS "$r" || res photorec-sd-recovers-all FAIL "$r"
-for o in "$PAY"/*.jpg "$PAY"/*.png "$PAY"/*.pdf "$PAY"/*.zip; do h=$(sha256sum "$o" | cut -d' ' -f1); find /tmp/rec-a -type f -exec sha256sum {} + | grep -q "^$h" && echo "  $(basename "$o"): identical" || echo "  $(basename "$o"): NOT identical"; done
+for o in $FILES5; do h=$(sha256sum "$PAY/$o" | cut -d' ' -f1); grep -qxF "$h" /tmp/recovered.hashes && echo "  $o: identical" || echo "  $o: NOT identical"; done

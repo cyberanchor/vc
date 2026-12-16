@@ -7,7 +7,7 @@ rm -f /mnt/e/*; sync; sleep 2; umount /mnt/e
 mkdir -p /tmp/rec-c1 /tmp/rec-c2; rm -rf /tmp/rec-c1/* /tmp/rec-c2/*
 echo "--- ext4magic"; ext4magic "$d" -f / -r -a $((T0-600)) -d /tmp/rec-c1 2>&1 | tail -15
 echo "--- extundelete"; (cd /tmp/rec-c2 && extundelete "$d" --restore-all --after $((T0-600)) 2>&1 | tail -12)
-r1=$(count_recovered /tmp/rec-c1); r2=$(count_recovered /tmp/rec-c2)
+r1=$(count_recovered /tmp/rec-c1 $FILES5); r2=$(count_recovered /tmp/rec-c2 $FILES5)
 echo "ext4magic recovered $r1 ; extundelete recovered $r2"
 res ext4magic-ran PASS "recovered $r1 (documented, not a pass criterion)"
 res extundelete-ran PASS "recovered $r2 (documented, not a pass criterion)"
