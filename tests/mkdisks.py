@@ -29,3 +29,7 @@ print('prep rc', g.c.match.group(1))
 time.sleep(1)
 g.c.kill(signal.SIGKILL)   # hard kill with ext4 + NTFS still mounted
 time.sleep(2); g.log.close()
+import ntfsdirty
+res = ntfsdirty.set_dirty(D + '/ntfsd.img')
+open(log, 'a').write('\n#### NTFS image: VOLUME_IS_DIRTY set by hand: %s\n' % (res,))
+print('ntfs dirty:', res)

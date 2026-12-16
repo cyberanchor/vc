@@ -1,0 +1,15 @@
+[Unit]
+Description=Console font with Cyrillic glyphs and US keymap (tty1-tty4)
+# Debian's systemd has no systemd-vconsole-setup and console-setup is not installed.
+DefaultDependencies=no
+After=systemd-udev-trigger.service
+Before=getty.target
+ConditionPathExists=/dev/tty1
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for n in 1 2 3 4; do /usr/bin/setfont -C /dev/tty$n FONTPLACEHOLDER; done; /usr/bin/loadkeys -q us || true'
+
+[Install]
+WantedBy=sysinit.target

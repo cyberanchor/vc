@@ -14,7 +14,7 @@ echo "console font: ${font:-NONE}"
 cp /usr/share/consolefonts/$font.psf.gz /tmp/vcfont.psf.gz
 dpkg --purge --force-depends console-setup-linux keyboard-configuration xkb-data
 mkdir -p /usr/share/consolefonts; cp /tmp/vcfont.psf.gz /usr/share/consolefonts/$font.psf.gz; rm -f /tmp/vcfont.psf.gz
-sed -i "s/FONTPLACEHOLDER/$font/" /etc/vconsole.conf
+sed -i "s/FONTPLACEHOLDER/$font/" /etc/systemd/system/vcnvme-console.service
 cat > /etc/default/keyboard <<'KB'
 XKBMODEL="pc105"
 XKBLAYOUT="us"
@@ -29,7 +29,9 @@ for u in fstrim.timer fstrim.service e2scrub_all.timer e2scrub_all.service e2scr
          lvm2-monitor.service lvm2-lvmpolld.service lvm2-lvmpolld.socket lvm2-activation.service lvm2-activation-early.service \
          lvm2-activation-net.service blk-availability.service dm-event.service dm-event.socket \
          apt-daily.timer apt-daily-upgrade.timer man-db.timer dpkg-db-backup.timer \
-         cryptdisks.service cryptdisks-early.service; do
+         cryptdisks.service cryptdisks-early.service \
+         systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service systemd-networkd-wait-online@.service \
+         systemd-networkd-persistent-storage.service systemd-network-generator.service; do
 	ln -sf /dev/null "/etc/systemd/system/$u"
 done
 # only tty1-4 get a getty

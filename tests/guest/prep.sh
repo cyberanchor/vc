@@ -8,7 +8,7 @@ mkdir -p /mnt/e /mnt/n /mnt/x
 d=$(dev EXT4DIRTY1); mkfs.ext4 -q -L EXT4DIRTY "$d"; mount "$d" /mnt/e
 dd if=/dev/urandom of=/mnt/e/a.bin bs=1M count=8 status=none; sync
 dd if=/dev/urandom of=/mnt/e/b.bin bs=1M count=4 status=none      # not synced: dirty
-# ---- NTFS (dirty flag set by the ntfs-3g mount) -----------------------------
+# ---- NTFS (stays mounted; the host then sets VOLUME_IS_DIRTY by hand, see lib/ntfsdirty.py: neither driver left it set after the kill) ----
 d=$(dev NTFSDIRTY1); mkntfs -Q -q -L NTFSDIRTY "$d"; ntfs-3g "$d" /mnt/n
 dd if=/dev/urandom of=/mnt/n/a.bin bs=1M count=8 status=none; sync
 # ---- FAT32 ------------------------------------------------------------------
@@ -43,7 +43,7 @@ mkfs.vfat -F 32 -n SDCARD /dev/mmcblk0 >/dev/null; mount /dev/mmcblk0 /mnt/x
 dd if=/dev/urandom of=/mnt/x/a.bin bs=1M count=4 status=none; umount /mnt/x
 # ---- state report -------------------------------------------------------------------
 echo "== ext4 features (needs_recovery expected):"; dumpe2fs -h "$(dev EXT4DIRTY1)" 2>/dev/null | grep -i 'features\|state'
-echo "== NTFS dirty flag (expected: dirty):"; ntfsinfo -m "$(dev NTFSDIRTY1)" 2>&1 | grep -i 'flags\|dirty' | head
+echo "== NTFS dirty flag (expected: dirty):"; dd if="$(dev NTFSDIRTY1)" bs=1M count=2 2>/dev/null | od -An -tx1 | head -0; ntfsinfo -m "$(dev NTFSDIRTY1)" 2>&1 | grep -i 'Volume Flags'
 findmnt -rno SOURCE,TARGET /mnt/e /mnt/n
 sync -f /mnt/x 2>/dev/null; blockdev --flushbufs "$(dev FAT32DISK1)" "$(dev LVMDISK001)" "$(dev LUKSDISK001)" "$(dev VCDISK00001)" "$(dev NVMEDISK001)"
 echo PREP-DONE-MARK
