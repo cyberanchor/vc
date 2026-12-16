@@ -6,6 +6,7 @@ systemd-sysv
 udev
 kmod
 kbd
+console-setup-linux
 xz-utils
 procps
 tzdata

@@ -3,16 +3,22 @@
 set -e
 # root without password; no other login accounts exist (live-config / user-setup are not installed)
 passwd -d root
-# console font with Cyrillic glyphs: pick the first available candidate
+# console font with Cyrillic glyphs: the font comes from console-setup-linux; keep one file, drop the rest
+# (that package drags in keyboard-configuration and xkb-data, which are purged again below)
 font=
-for f in Uni2-Terminus16 Uni3-Terminus16 LatArCyrHeb-16 cyr-sun16 Cyr_a8x16; do
-	for ext in psf.gz psfu.gz; do
-		if [ -e /usr/share/consolefonts/$f.$ext ]; then font=$f; break 2; fi
-	done
+for f in Uni2-Terminus16 CyrAsia-Terminus16 Uni2-Fixed16; do
+	if [ -e /usr/share/consolefonts/$f.psf.gz ]; then font=$f; break; fi
 done
 echo "console font: ${font:-NONE}"
 [ -n "$font" ] || { echo "ASSERT FAILED: no Cyrillic console font" >&2; ls /usr/share/consolefonts >&2; exit 1; }
+cp /usr/share/consolefonts/$font.psf.gz /tmp/vcfont.psf.gz
+dpkg --purge --force-depends console-setup-linux keyboard-configuration xkb-data
+mkdir -p /usr/share/consolefonts; cp /tmp/vcfont.psf.gz /usr/share/consolefonts/$font.psf.gz; rm -f /tmp/vcfont.psf.gz
 sed -i "s/FONTPLACEHOLDER/$font/" /etc/vconsole.conf
+cat > /etc/default/keyboard <<'KB'
+XKBMODEL="pc105"
+XKBLAYOUT="us"
+KB
 # timezone UTC
 echo Etc/UTC > /etc/timezone
 ln -sf /usr/share/zoneinfo/Etc/UTC /etc/localtime
