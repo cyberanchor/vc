@@ -8,25 +8,27 @@ set -e
 for t in xfs_repair mkfs.xfs xfs_db xfs_growfs xfs_info xfs_metadump xfs_copy xfs_logprint; do
 	command -v "$t" >/dev/null 2>&1 || echo "NOTE: $t missing"
 done
+# mkstub NAME [EXTRA-CONTROL-LINES]: build and install an EMPTY package
+mkstub() {
+	rm -rf /tmp/stub; mkdir -p /tmp/stub/DEBIAN
+	{ printf 'Package: %s\nVersion: 0.0.0~vcnvme-stub\nArchitecture: all\nMaintainer: vcnvme-live <nobody@invalid>\n' "$1"
+	  [ -z "$2" ] || printf '%s\n' "$2"
+	  printf 'Description: EMPTY stub standing in for %s (not installed on purpose)\n Satisfies a hard dependency of another package; see docs/KNOWN-ISSUES.md.\n' "$1"; } > /tmp/stub/DEBIAN/control
+	dpkg-deb --build /tmp/stub /tmp/vcnvme-stub.deb >/dev/null
+	dpkg -i /tmp/vcnvme-stub.deb
+	rm -rf /tmp/stub /tmp/vcnvme-stub.deb
+}
 pk=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null | awk '$1 ~ /^ii/ && $2 ~ /^(python3|libpython3)/ {print $2}' | tr '\n' ' ')
 echo "python packages installed: $pk"
 if [ -n "$pk" ]; then
 	dpkg --purge --force-depends $pk
-	rm -rf /tmp/stub; mkdir -p /tmp/stub/DEBIAN
-	cat > /tmp/stub/DEBIAN/control <<'CTL'
-Package: python3
-Version: 0.0.0~vcnvme-stub
-Architecture: all
-Multi-Arch: allowed
-Maintainer: vcnvme-live <nobody@invalid>
-Provides: python3-dbus
-Description: EMPTY stub standing in for python3 (Python is not installed on purpose)
- xfsprogs hard-depends on python3:any for xfs_scrub_all only. This image has no Python.
- Multi-Arch: allowed is required for the python3:any dependency to be satisfied.
-CTL
-	dpkg-deb --build /tmp/stub /tmp/vcnvme-python-stub.deb >/dev/null
-	dpkg -i /tmp/vcnvme-python-stub.deb
-	rm -rf /tmp/stub /tmp/vcnvme-python-stub.deb
+	# Multi-Arch: allowed is required for xfsprogs' "python3:any" dependency to be satisfied
+	mkstub python3 "$(printf 'Multi-Arch: allowed\nProvides: python3-dbus')"
+fi
+# the official veracrypt-console .deb Depends: sudo (only used when VeraCrypt is started by a normal user); we are root
+if dpkg-query -W -f='${db:Status-Abbrev}\n' sudo 2>/dev/null | grep -q '^ii'; then
+	dpkg --purge --force-depends sudo
+	mkstub sudo ""
 fi
 rm -f /usr/sbin/xfs_scrub_all /usr/sbin/xfs_scrub /usr/libexec/xfsprogs/xfs_scrub_all 2>/dev/null || true
 apt-get check

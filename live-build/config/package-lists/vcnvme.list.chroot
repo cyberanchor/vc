@@ -1,8 +1,5 @@
-# --- base system (no recommends: everything is explicit) ---
-live-boot
-live-boot-initramfs-tools
+# --- base system (no recommends: everything is explicit; live-boot is in live.list.chroot so lb does not add live-config) ---
 linux-image-amd64
-systemd-sysv
 udev
 kmod
 kbd
