@@ -547,7 +547,7 @@ fstrim -v /mnt/vault                       <span class="c"># "the discard operat
 <pre><span class="c"># на диске нет ни таблицы разделов, ни ФС, ни сигнатур:</span>
 wipefs /dev/sdX                  <span class="c"># пусто</span>
 blkid -p /dev/sdX                <span class="c"># ничего</span>
-fdisk -l /dev/sdX                <span class="c"># "не содержит опознаваемой таблицы разделов"</span>
+fdisk -l /dev/sdX                <span class="c"># только строки "Disk /dev/sdX: …" — без "Disklabel type" и без списка разделов</span>
 lsblk -f /dev/sdX                <span class="c"># колонка FSTYPE пустая</span>
 ls /dev/sdX*                     <span class="c"># только сам /dev/sdX, никаких /dev/sdX1</span>
 
