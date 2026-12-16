@@ -5,7 +5,7 @@ import sys, os, re, hashlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
 import vct, qlib
 log = sys.argv[1]; scen = sys.argv[2:]
-W = '/w'; D = W + '/rdisks'; os.makedirs(D, exist_ok=True)
+W = '/w'; D = W + '/' + os.environ.get('RDIR', 'rdisks'); os.makedirs(D, exist_ok=True)
 virt = [('NTFSREC0001', 128), ('EXT4REC0001', 128), ('GPTLOSS0001', 192), ('MBRLOSS0001', 192), ('BADSRC00001', 128),
         ('FSTEST000001', 512), ('FSTEST000002', 128), ('FSTEST000003', 128), ('NWIPE0000001', 32), ('F3PROBE00001', 64), ('F3FS0000001', 64)]
 def sha(p):
