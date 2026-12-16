@@ -1,0 +1,70 @@
++ apt-get update -qq
++ apt-get install -y -qq --no-install-recommends build-essential yasm pkg-config libfuse-dev libpcsclite-dev curl bzip2 xz-utils ca-certificates
++ which wx-config
+wx-config: not installed
++ echo 'wx-config: not installed'
++ cd /s/src/src
+=== (a) make NOGUI=1 without wxWidgets (manual 1.4 as written)
++ echo '=== (a) make NOGUI=1 without wxWidgets (manual 1.4 as written)'
++ make NOGUI=1
++ tail -15
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+make[1]: wx-config: No such file or directory
+Precompiling SystemPrecompiled.h
+SystemPrecompiled.h:13:10: fatal error: wx/wx.h: No such file or directory
+   13 | #include <wx/wx.h>
+      |          ^~~~~~~~~
+compilation terminated.
+make[1]: *** [/s/src/src/Build/Include/Makefile.inc:100: SystemPrecompiled.h.gch] Error 1
+make: *** [Makefile:711: all] Error 2
++ echo 'exit: 2'
+exit: 2
++ ls -l Main/veracrypt
+ls: cannot access 'Main/veracrypt': No such file or directory
++ make clean
+=== (b) official console build: wxWidgets source + wxbuild
++ echo '=== (b) official console build: wxWidgets source + wxbuild'
++ mkdir -p /s/wx
++ cd /s/wx
++ curl -sSL -m 300 -o wx.tar.bz2 https://github.com/wxWidgets/wxWidgets/releases/download/v3.2.6/wxWidgets-3.2.6.tar.bz2
++ tar xjf wx.tar.bz2
++ ls
+wx.tar.bz2
+wxWidgets-3.2.6
++ cd /s/src/src
++ make NOGUI=1 WXSTATIC=1 WX_ROOT=/s/wx/wxWidgets-3.2.6 wxbuild
+wxbuild exit: 0
++ echo 'wxbuild exit: 0'
++ tail -3 /s/wxbuild.log
+configure: WARNING: libsecret not found, wxSecretStore won't be available
+configure: WARNING: Disabling wxWebRequest because no backends are available
+Building wxWidgets library...
++ make NOGUI=1 WXSTATIC=1 -j8
+make exit: 0
++ echo 'make exit: 0'
++ tail -5 /s/make.log
+Compiling UserPreferences.cpp
+Compiling Xml.cpp
+Compiling Main.cpp
+Compiling Resources.cpp
+Linking veracrypt
++ ls -l Main/veracrypt
+-rwxr-xr-x 1 root root 5613392 Dec 16 21:07 Main/veracrypt
++ ldd Main/veracrypt
+	linux-vdso.so.1 (0x00007ffc67b89000)
+	libfuse.so.2 => /lib/x86_64-linux-gnu/libfuse.so.2 (0x000072ba87e1d000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x000072ba8759a000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000072ba87df0000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000072ba873a6000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000072ba872b6000)
+	/lib64/ld-linux-x86-64.so.2 (0x000072ba87e63000)
++ ./Main/veracrypt --version
+VeraCrypt 1.26.31
++ ./Main/veracrypt -t --version
+VeraCrypt 1.26.31
