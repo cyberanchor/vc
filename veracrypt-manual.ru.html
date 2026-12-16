@@ -70,7 +70,7 @@ hr{border:0;border-top:1px solid var(--border);margin:2em 0}
 <a href="#p4">4. Секреты: пароль + ключ-файлы (почему нет «5 паролей как в LUKS»)</a><br>
 <a href="#p5">5. Создание тома: AES + Argon2id (+BLAKE2b) на сыром устройстве</a><br>
 <a href="#p6">6. ext4 внутри тома и монтирование через консоль</a><br>
-<a href="#p7">7. TRIM: команды проверки (и как при желании заблокировать)</a><br>
+<a href="#p7">7. TRIM: как проверить, что он не доходит до SSD</a><br>
 <a href="#p8">8. Проверка скрытности после создания</a><br>
 <a href="#p9">9. Обслуживание: смена пароля, бэкап заголовка</a><br>
 <a href="#p10">10. Памятка по безопасному использованию</a><br>
@@ -450,25 +450,34 @@ sudo veracrypt -t --non-interactive -u "$DEV"
 echo "том размонтирован"</pre>
 
 <!-- ================= 7 ================= -->
-<h2 id="p7">7. TRIM: команды проверки (по вашему решению — не отключаем)</h2>
-<p>На Linux VeraCrypt в режиме ядерной криптографии (умолчание) <b>не блокирует TRIM</b>
-(документация «Trim Operation»). Значит, discard может доходить до SSD.</p>
+<h2 id="p7">7. TRIM: как проверить, что он не доходит до SSD</h2>
+<p>На Linux VeraCrypt (режим ядерной криптографии, он же умолчание) создаёт dm-crypt-устройство <b>без</b> опции
+<code>allow_discards</code>. Поэтому discard/TRIM из файловой системы внутри тома <b>до SSD не доходит</b>: <code>fstrim</code>
+отвечает «the discard operation is not supported», <code>lsblk -D /dev/mapper/veracrypt1</code> показывает <code>DISC-MAX 0B</code>,
+а в <code>dmsetup table</code> нет <code>allow_discards</code>. Это проверено на 1.26.31 (<code>tests/logs/</code>); в исходниках таблица
+собирается в <code>src/Core/Unix/Linux/CoreLinux.cpp</code> (<code>dmCreateArgs</code>) только из шифра, ключа, смещений и
+устройства — без необязательных параметров.</p>
+<div class="warn"><b>Расхождение с официальной документацией.</b> Страница «Trim Operation» утверждает, что на Linux VeraCrypt
+«does not block the trim operation» при ядерной криптографии и что для блокировки нужен <code>-m nokernelcrypto</code>. На 1.26.31 это
+не подтвердилось: discard не проходит и без <code>nokernelcrypto</code>. Поэтому не полагайтесь ни на документацию, ни на этот
+мануал, а проверьте свою сборку командами ниже. Если в вашей сборке в <code>dmsetup table</code> всё же есть
+<code>allow_discards</code> — считайте TRIM включённым. На реальном SSD это не проверялось: тест шёл в виртуальной машине.</div>
 
-<pre><span class="c"># 1) диск вообще умеет TRIM?</span>
+<pre><span class="c"># 1) диск вообще анонсирует TRIM? (SATA; для NVMe достаточно lsblk -D)</span>
 hdparm -I /dev/sdX | grep -i trim          <span class="c"># "Data Set Management TRIM supported"</span>
 lsblk -D /dev/sdX                          <span class="c"># DISC-GRAN/DISC-MAX (0B — не анонсирован)</span>
 cat /sys/block/sdX/queue/discard_granularity /sys/block/sdX/queue/discard_max_bytes
 
-<span class="c"># 2) пробрасывается ли discard сквозь том при монтировании?</span>
-<span class="c">#    смонтировать том (раздел 6.2), затем:</span>
-lsblk -D /dev/mapper/veracrypt1            <span class="c"># DISC-MAX != 0B → discard проходит</span>
-dmsetup table | grep veracrypt             <span class="c"># в строке dm-crypt есть "allow_discards" → проходит</span></pre>
-<div class="warn"><b>Последствие для скрытности:</b> при работающем TRIM удалённые блоки внутри тома
-обнуляются на SSD → эксперт видит «карту» свободного/занятого места внутри случайных данных и понимает,
-что том живой и зашифрованный. Вы решили TRIM не отключать — это компромисс скорости. Если захотите
-заблокировать: монтируйте с <code>-m nokernelcrypto</code> (FUSE-режим; тогда блочного
-<code>/dev/mapper/veracrypt*</code> не будет — ext4 создавайте прямо при создании тома флагом
-<code>--filesystem=ext4</code>).</div>
+<span class="c"># 2) пробрасывается ли discard сквозь том?
+#    смонтировать том (раздел 6.2), затем:</span>
+lsblk -D /dev/mapper/veracrypt1            <span class="c"># DISC-MAX 0B → discard не проходит</span>
+dmsetup table | grep veracrypt             <span class="c"># в строке crypt нет "allow_discards" → не проходит</span>
+fstrim -v /mnt/vault                       <span class="c"># "the discard operation is not supported"</span></pre>
+<div class="note"><b>Что это значит для скрытности:</b> удалённые блоки внутри тома не обнуляются на SSD, «карта» свободного и
+занятого места не утекает (см. раздел 11 и тест Т4). Не добавляйте <code>discard</code> в опции монтирования и не включайте
+<code>allow_discards</code> руками (<code>dmsetup reload</code>) — именно так появляется карта из Т4. Опция
+<code>-m nokernelcrypto</code> с TRIM не связана: она переключает том на FUSE-драйвер, и блочного
+<code>/dev/mapper/veracrypt*</code> в этом режиме нет.</div>
 
 <!-- ================= 8 ================= -->
 <h2 id="p8">8. Проверка скрытности после создания</h2>
