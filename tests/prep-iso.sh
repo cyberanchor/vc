@@ -7,7 +7,7 @@ rm -rf live EFI grub.cfg live.cfg isolinux.cfg
 xorriso -osirrox on -indev "$iso" -extract /live "$w/live" -extract /boot/grub/grub.cfg "$w/grub.cfg" \
   -extract /isolinux/live.cfg "$w/live.cfg" -extract /isolinux/isolinux.cfg "$w/isolinux.cfg" -extract /EFI "$w/EFI" >/dev/null 2>&1
 ls -l live EFI/boot grub.cfg live.cfg isolinux.cfg
-cp live/vmlinuz* vmlinuz; cp live/initrd.img* initrd.img
+cp live/vmlinuz vmlinuz; cp live/initrd.img initrd.img
 # test copies: ONLY console=ttyS0 appended to the kernel lines (+ nothing else)
 sed -E 's/^(\s*linux\s.*boot=live.*)$/\1 console=ttyS0,115200/' grub.cfg > grub.test.cfg
 sed -E 's/^(\s*append boot=live.*)$/\1 console=ttyS0,115200/' live.cfg > live.test.cfg

@@ -17,9 +17,9 @@ noise(800, 600).save(out + '/photo2.jpg', 'JPEG', quality=85)
 noise(320, 240).save(out + '/pic.png', 'PNG')
 body = bytes(rnd.randrange(256) for _ in range(150000))
 body = body.hex().encode()   # keep the stream printable
-pdf = b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' \
-      b'3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R>>endobj\n' \
-      b'4 0 obj<</Length %d>>stream\n' % len(body) + body + b'\nendstream\nendobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
+head = (b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n'
+        b'3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R>>endobj\n')
+pdf = head + b'4 0 obj<</Length ' + str(len(body)).encode() + b'>>stream\n' + body + b'\nendstream\nendobj\ntrailer<</Root 1 0 R>>\n%%EOF\n'
 open(out + '/doc.pdf', 'wb').write(pdf)
 with zipfile.ZipFile(out + '/arch.zip', 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('data1.bin', bytes(rnd.randrange(256) for _ in range(100000)))
