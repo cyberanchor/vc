@@ -3,8 +3,8 @@
 # Size reduction: docs, man pages, locales, i18n, apt caches, VeraCrypt translations, python (only pulled by xfsprogs).
 set -e
 # python3 is only here because xfsprogs hard-depends on python3 and python3-dbus (for xfs_scrub_all only).
-# The XFS tools needed for repair are C binaries. Purge python and install an EMPTY stub package that
-# provides python3/python3-dbus, so that dpkg/apt stay consistent (live-build runs apt again after the hooks).
+# The XFS tools needed for repair are C binaries. Purge python and install an EMPTY stub package named
+# python3 (version 0.0.0~vcnvme-stub, Provides python3-dbus), so that dpkg/apt stay consistent (live-build runs apt again after the hooks).
 for t in xfs_repair mkfs.xfs xfs_db xfs_growfs xfs_info xfs_metadump xfs_copy xfs_logprint; do
 	command -v "$t" >/dev/null 2>&1 || echo "NOTE: $t missing"
 done
@@ -14,13 +14,15 @@ if [ -n "$pk" ]; then
 	dpkg --purge --force-depends $pk
 	rm -rf /tmp/stub; mkdir -p /tmp/stub/DEBIAN
 	cat > /tmp/stub/DEBIAN/control <<'CTL'
-Package: vcnvme-python-stub
-Version: 1.0
+Package: python3
+Version: 0.0.0~vcnvme-stub
 Architecture: all
+Multi-Arch: allowed
 Maintainer: vcnvme-live <nobody@invalid>
-Provides: python3, python3-dbus
-Description: empty stub standing in for python3 (not installed on purpose)
- xfsprogs hard-depends on python3 for xfs_scrub_all only. This image has no Python.
+Provides: python3-dbus
+Description: EMPTY stub standing in for python3 (Python is not installed on purpose)
+ xfsprogs hard-depends on python3:any for xfs_scrub_all only. This image has no Python.
+ Multi-Arch: allowed is required for the python3:any dependency to be satisfied.
 CTL
 	dpkg-deb --build /tmp/stub /tmp/vcnvme-python-stub.deb >/dev/null
 	dpkg -i /tmp/vcnvme-python-stub.deb
