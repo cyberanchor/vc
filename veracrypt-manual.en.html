@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VeraCrypt 1.26.31 on Linux — build, hidden volumes, full command reference</title>
+<style>
+:root{
+  --bg:#10151c; --panel:#171e28; --panel2:#1d2632; --border:#2a3646;
+  --text:#d8e0ea; --dim:#93a3b6; --accent:#4db8ff; --green:#6fdc8c;
+  --warn-bg:#2a2114; --warn-border:#8a6d2f; --warn-text:#f0c674;
+  --danger-bg:#2a1518; --danger-border:#8a2f3c; --danger-text:#f08a9a;
+  --code-bg:#0d1117;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:16px/1.65 "Segoe UI",Roboto,Ubuntu,Arial,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:24px 20px 80px}
+h1{font-size:1.9em;line-height:1.3;margin:0 0 6px}
+h1 .v{color:var(--accent)}
+h2{font-size:1.4em;margin:2.2em 0 .6em;padding-bottom:.3em;border-bottom:2px solid var(--border);color:#fff}
+h3{font-size:1.12em;margin:1.6em 0 .4em;color:#cfe3ff}
+p{margin:.5em 0}
+code{background:var(--code-bg);border:1px solid var(--border);border-radius:4px;
+  padding:1px 6px;font:13.5px/1.5 "JetBrains Mono",Consolas,monospace;color:#e6edf3}
+pre{background:var(--code-bg);border:1px solid var(--border);border-radius:8px;
+  padding:14px 16px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",Consolas,monospace;color:#e6edf3}
+pre .c{color:#6b7a8f}
+pre .p{color:#7ee787}
+pre .w{color:#ffa657}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:.95em}
+th,td{border:1px solid var(--border);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--panel2);color:#cfe3ff}
+tr:nth-child(even) td{background:var(--panel)}
+.note,.warn,.danger{border-radius:8px;padding:12px 16px;margin:1em 0;border:1px solid}
+.note{background:var(--panel);border-color:var(--border)}
+.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-text)}
+.danger{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger-text)}
+.note b:first-child,.warn b:first-child,.danger b:first-child{display:block;margin-bottom:4px}
+ul,ol{padding-left:1.4em}
+li{margin:.3em 0}
+.dim{color:var(--dim)}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+kbd{background:var(--panel2);border:1px solid var(--border);border-bottom-width:2px;
+  border-radius:4px;padding:0 6px;font:13px/1.6 Consolas,monospace}
+hr{border:0;border-top:1px solid var(--border);margin:2em 0}
+.toc{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 20px;margin-top:16px}
+.toc a{display:inline-block;margin:2px 0}
+.badge{display:inline-block;background:#173a24;color:var(--green);border:1px solid #2f6e45;
+  border-radius:99px;padding:1px 10px;font-size:.8em;margin-left:8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>VeraCrypt 1.26.31 on Linux<br><span class="v">build · hidden volumes · full command reference</span></h1>
+<p class="dim">This manual is based on the source code and documentation of VeraCrypt 1.26.31 (released 2 November 2026).
+The commands were checked with the official console binary 1.26.31 in a QEMU/KVM virtual machine; whatever cannot be
+checked in a virtual machine (for example ATA Secure Erase on a real SATA SSD) is marked in the text. The ADATA SU650
+in section 2 is only an example of a SATA SSD. Commands with <code>/dev/sdX</code>
+destroy data irreversibly — read the "Checks" section first.</p>
+
+<div class="toc">
+<b>Contents</b><br>
+<a href="#p1">1. The binary for Arch: pacman / AppImage / build from source</a><br>
+<a href="#p2">2. SATA SSD (example: ADATA SU650): specification and what to do on Linux</a><br>
+<a href="#p3">3. SATA: disk preparation, Secure Erase and "zero metadata"</a><br>
+<a href="#p3n">3a. NVMe: erasing the disk and preparation (instead of hdparm)</a><br>
+<a href="#p4">4. Secrets: password + keyfiles (why there are no "5 passwords as in LUKS")</a><br>
+<a href="#p5">5. Creating the volume: AES + Argon2id (+BLAKE2b) on a raw device</a><br>
+<a href="#p6">6. ext4 inside the volume and mounting from the console</a><br>
+<a href="#p7">7. TRIM: how to check that it does not reach the SSD</a><br>
+<a href="#p8">8. Checking stealth after creation</a><br>
+<a href="#p9">9. Maintenance: changing the password, header backup</a><br>
+<a href="#p10">10. Safe-use checklist</a><br>
+<a href="#p11">11. Ready-made scheme: one SSD — one volume — one ext4 (white noise, no hidden volumes)</a><br>
+<a href="#lab">Appendix. Lab tests on a virtual "SSD"</a><br>
+<a href="#src">Sources</a>
+</div>
+
+<!-- ================= 1 ================= -->
+<h2 id="p1">1. The binary for Arch Linux: options from simple to complex</h2>
+
+<h3>1.1. The official Arch repository (easiest)</h3>
+<p>VeraCrypt is in the official <b>extra</b> repository — no AUR needed (on 2026-12-16 it was 1.26.31-2; <code>pacman -Si veracrypt</code> shows the current version):</p>
+<pre><span class="c"># install</span>
+sudo pacman -Syu veracrypt
+veracrypt --version          <span class="c"># VeraCrypt 1.26.31</span></pre>
+
+<h3>1.2. Portable AppImage from GitHub (the best "portable")</h3>
+<p>The AppImage is built universally and carries a matching FUSE library
+(see the 1.26.29 release notes: "bundle a matching FUSE library"; checked: the unpacked image contains <code>libfuse.so.2</code>). Only the <code>fuse</code>
+kernel module is needed (present in the stock Arch kernel; check with <code>modprobe fuse</code>). The AppImage is a GUI build dynamically
+linked with GTK 3: on a machine without <code>gtk3</code> it will not start even with <code>-t</code> (checked with <code>ldd</code> on the unpacked image;
+running the AppImage itself was not tested — the test machine has no GTK and no FUSE 2).</p>
+<pre><span class="c"># download + verify the signature</span>
+curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/VeraCrypt-1.26.31-x86_64.AppImage
+curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/VeraCrypt-1.26.31-x86_64.AppImage.sig
+gpg --keyserver keyserver.ubuntu.com --recv-keys 5069A233D55A0EEB174A5FC3821ACD02680D16DE
+gpg --verify VeraCrypt-1.26.31-x86_64.AppImage.sig VeraCrypt-1.26.31-x86_64.AppImage
+
+chmod +x VeraCrypt-1.26.31-x86_64.AppImage
+./VeraCrypt-1.26.31-x86_64.AppImage --version   <span class="c"># GUI build: the CLI works (flag -t as the first argument), but it needs GTK 3 too</span></pre>
+
+<h3>1.3. Console only, no installation (generic tarball)</h3>
+<p>The official <code>veracrypt-1.26.31-setup.tar.bz2</code> is a makeself archive with a ready console
+binary. It is <b>not fully static</b>: it pulls only
+<code>glibc</code>, <code>libstdc++</code>/<code>libgcc</code> and <code>libfuse.so.2</code>
+(checked with <code>ldd</code> on 1.26.31: the only library not found is <code>libfuse.so.2</code>). On Arch the FUSE2 library is installed by the <code>fuse2</code> package.</p>
+<pre>sudo pacman -S fuse2                      <span class="c"># libfuse.so.2 (this is NOT fuse3!)</span>
+curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/veracrypt-1.26.31-setup.tar.bz2
+tar -xjf veracrypt-1.26.31-setup.tar.bz2
+./veracrypt-1.26.31-setup-console-x64 --noexec --target vcx   <span class="c"># unpack WITHOUT running the installer</span>
+<span class="c"># inside vcx/veracrypt_install_console_x64.sh there is a nested tar.gz (find the gzip magic 1f 8b 08)</span>
+python3 -c "d=open('vcx/veracrypt_install_console_x64.sh','rb').read();i=d.find(b'\x1f\x8b\x08');open('pkg.tar.gz','wb').write(d[i:])"
+tar -xzf pkg.tar.gz
+./usr/bin/veracrypt --version        <span class="c"># VeraCrypt 1.26.31 — portable</span></pre>
+<div class="note"><b>About "fully static / musl":</b>
+there is <b>no</b> official static or musl build. The console binary does not depend on wxWidgets anyway
+(only glibc/libstdc++/libfuse) — in practice it moves between distributions.
+Fully static linking (glibc+libfuse) is not supported by the project; a musl build is possible in theory
+(the sources are C/C++17 + yasm), but there is no official recipe and it is untested. The practical choice is
+the AppImage or a console binary built with your own hands (1.4).</div>
+
+<h3>1.4. Building from source on Arch (your own console binary)</h3>
+<pre>sudo pacman -S --needed base-devel git yasm pkgconf fuse2 pcsclite
+git clone --depth 1 --branch VeraCrypt_1.26.31 https://github.com/veracrypt/VeraCrypt.git
+<span class="c"># you need the SOURCE CODE of wxWidgets 3.x (not a package), e.g. wxWidgets-3.2.6.tar.bz2 from github.com/wxWidgets/wxWidgets/releases</span>
+tar -xjf wxWidgets-3.2.6.tar.bz2
+cd VeraCrypt/src
+make WXSTATIC=1 NOGUI=1 WX_ROOT=/path/to/wxWidgets-3.2.6 wxbuild   <span class="c"># 1) static wxWidgets without GUI → ./wxrelease</span>
+make WXSTATIC=1 NOGUI=1                                             <span class="c"># 2) the console binary: Main/veracrypt</span>
+./Main/veracrypt --version                                          <span class="c"># VeraCrypt 1.26.31</span></pre>
+<div class="warn"><b>Why not just <code>make NOGUI=1</code>:</b> the first edition of this manual had the command
+<code>make NOGUI=1</code> "without wxWidgets". It does not work: <code>NOGUI</code> only disables VeraCrypt's own GUI code, but
+the Makefile still calls <code>wx-config</code> and includes the <code>wx/wx.h</code> headers. Without an installed wxWidgets
+the build fails with <code>wx-config: No such file or directory</code> and <code>fatal error: wx/wx.h: No such file or directory</code>.
+The official way to build the console version (<code>README.md</code> in the source root) is the two commands above:
+<code>wxbuild</code> builds a static wxWidgets from source (<code>WX_ROOT</code> is the directory with it), then
+<code>make WXSTATIC=1 NOGUI=1</code> links it into the binary. The path to the sources must not contain spaces.
+Checked on Debian 13 (container, wxWidgets 3.2.6, 8 cores, a few minutes): the resulting <code>Main/veracrypt</code> prints
+<code>VeraCrypt 1.26.31</code>, and <code>ldd</code> shows only <code>libfuse.so.2</code>, <code>libstdc++</code>, <code>libgcc_s</code>, <code>libc</code>, <code>libm</code>.
+Not checked: a build on Arch itself and the GUI variant (<code>make WXSTATIC=1</code>, which also needs GTK 3 and its headers).</div>
+<p>The sources also contain an official Arch template: <code>src/Build/Packaging/arch/PKGBUILD.release.in</code>
+(<code>make pkgbuild-release</code> → <code>makepkg</code>); it builds the universal binary (GUI + text mode)
+against the system <code>wx-config</code>, not a console-only build. For packaging there is also a CMake path
+(<code>-DNOGUI=TRUE</code> — console, <code>VC_WITH_FUSE3=ON</code> — link against FUSE3).</p>
+
+<!-- ================= 2 ================= -->
+<h2 id="p2">2. SATA SSD (example: ADATA SU650): what this disk is and what to do with it</h2>
+<div class="note"><b>SATA only.</b> Sections 2, 3 and the <code>hdparm</code> checks in section 7 apply to SATA/ATA disks
+(<code>/dev/sdX</code>, connected directly by SATA). For NVMe disks the <code>hdparm --security-*</code> commands
+do not work — use section 3a (<code>nvme sanitize</code> / <code>nvme format</code>). The table below describes the
+SU650 as an example; its data about the controller and NAND come from third-party reviews (see "Sources") and were not verified.
+<b>ATA Secure Erase cannot be tested in a virtual machine</b> (the QEMU emulator does not implement the ATA Security feature set),
+so the commands of section 3.4 were not run on a real disk.</div>
+
+<table>
+<tr><th>Parameter</th><th>SU650</th><th>What it means for us</th></tr>
+<tr><td>Interface / form factor</td><td>SATA III 6 Gbit/s, 2.5"</td><td>an ordinary SATA disk <code>/dev/sdX</code>, ATA commands work directly</td></tr>
+<tr><td>Controller</td><td>Silicon Motion SM2258XT</td><td>supports ATA SECURITY ERASE (check with <code>hdparm</code>)</td></tr>
+<tr><td>DRAM</td><td>none (DRAM-less)</td><td>the translation table is kept in NAND — all the more reason for Secure Erase</td></tr>
+<tr><td>NAND</td><td>3D TLC (Micron, 32/64 layers)</td><td>—</td></tr>
+<tr><td>TRIM</td><td>supported (Data Set Management)</td><td>see section 7 — checking and consequences</td></tr>
+<tr><td>Hardware encryption</td><td>TCG Opal / SED — <b>none</b></td><td>nothing to enable/disable; the marketing "AES" is internal NAND scrambling by the controller, the key stays with the controller and is not available to the user</td></tr>
+<tr><td>Secure Erase</td><td>present in the controller (SM2258XT)</td><td>erases ALL NAND, including the spare area (overprovisioning) and the scrambling key</td></tr>
+</table>
+
+<h3>What to do on Linux to make the disk "invisible" and free of metadata</h3>
+<ol>
+<li><b>ATA Secure Erase (Enhanced is better)</b> — the only way to really erase all NAND cells
+(including the spare blocks hidden from the OS, where the FTL could have kept copies of old plaintext data).
+After that the disk reads as zeros.</li>
+<li><b>Create the VeraCrypt volume on the raw device <code>/dev/sdX</code></b>, NOT on the partition <code>/dev/sdX1</code>.
+Then the disk has no MBR/GPT, no partition table and no file systems at all — zero metadata
+(official documentation: the partition table is not modified when a volume is created, but if it is never created, the disk holds only random bytes).</li>
+<li><b>Full format (without <code>--quick</code>)</b> — VeraCrypt writes random data over the whole capacity:
+the whole disk becomes statistically indistinguishable from one wiped with random noise.</li>
+<li><b>Keep keyfiles off the disk</b> (USB/another medium), the password only in your head.</li>
+</ol>
+<div class="warn"><b>An honest caveat:</b> the disk will never become absolutely "invisible". Still visible: ATA IDENTIFY
+(model/serial/firmware), SMART attributes (power-on hours, wear counter, temperature — they change with writes),
+the controller's logs. What becomes invisible: the data, file systems, the partition table and any encryption signatures.
+An expert will describe solid high-entropy noise as "probably encrypted or wiped", but proving
+that it belongs to VeraCrypt from the disk contents is impossible.</div>
+
+<!-- ================= 3 ================= -->
+<h2 id="p3">3. SATA: disk preparation — checks → wipefs → Secure Erase</h2>
+<p class="dim">For SATA disks only; for NVMe see section 3a.</p>
+
+<h3>3.1. Identify the disk (TWICE!)</h3>
+<pre><span class="c"># list the disks: look for the SU650 by model/serial</span>
+lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,MOUNTPOINTS
+lsblk -f /dev/sdX                    <span class="c"># which file systems/partitions exist</span>
+cat /sys/block/sdX/device/model     <span class="c"># should be SU650</span>
+hdparm -I /dev/sdX | grep -E "Model|Firmware|Serial"</pre>
+<div class="danger"><b>Danger:</b> all further commands irreversibly destroy the data on
+<code>/dev/sdX</code>. Make sure the device letter is the right one (by serial number!) and that the disk is not mounted.</div>
+
+<h3>3.2. Check the disk's capabilities</h3>
+<pre><span class="c"># TRIM</span>
+hdparm -I /dev/sdX | grep -i trim
+lsblk -D /dev/sdX                    <span class="c"># columns DISC-GRAN / DISC-MAX (0B = discard not advertised)</span>
+
+<span class="c"># ATA Security / Secure Erase support</span>
+hdparm -I /dev/sdX | grep -iE "security|erase|frozen"
+<span class="c">#   "Security: ... supported: enhanced erase" — good
+#   "frozen" — the erase command will be rejected (see 3.4)
+#   "not locked / not frozen" — you can erase</span></pre>
+
+<h3>3.3. Erase metadata and old structures</h3>
+<pre>sudo -i                              <span class="c"># all further commands as root</span>
+umount /dev/sdX* 2>/dev/null || true
+wipefs -a /dev/sdX                   <span class="c"># remove file system / partition table signatures</span></pre>
+
+<h3>3.4. ATA Secure Erase (Enhanced)</h3>
+<pre><span class="c"># a temporary security password, then erase. hdparm treats the string NULL as an EMPTY password
+# (checked: hdparm prints security_password: ""); your own password works too — then use it in both commands:</span>
+hdparm --user-master u --security-set-pass NULL /dev/sdX
+hdparm --user-master u --security-erase-enhanced NULL /dev/sdX     <span class="c"># if enhanced is not supported:</span>
+<span class="c"># hdparm --user-master u --security-erase NULL /dev/sdX</span>
+
+<span class="c"># check: after erasing the disk reads as zeros, security = "not enabled"</span>
+hdparm -I /dev/sdX | grep -iE "security|erase"
+dd if=/dev/sdX bs=1M count=1 status=none | od -An -tx1 | head -2   <span class="c"># should be zeros</span></pre>
+<div class="warn"><b>If the erase was interrupted</b> and the disk is left with a security password set (<code>hdparm -I</code> shows
+"Security: enabled/locked"), remove the password with the same password:
+<code>hdparm --user-master u --security-disable NULL /dev/sdX</code> (if it is locked, first
+<code>--security-unlock NULL</code>). These commands were not tested in the virtual machine (no ATA Security there).</div>
+<div class="warn"><b>If <code>frozen</code>:</b> the BIOS/UEFI froze the disk. Options: (a) on a laptop —
+<code>systemctl suspend</code> and wake it up, then repeat; (b) hot-replug the SATA cable;
+(c) change the SATA mode in the BIOS. <b>If the disk is in a USB enclosure:</b> most JMicron/ASMedia bridges
+block ATA Security commands — connect the disk directly by SATA.</div>
+<div class="note"><b>Why do this before VeraCrypt:</b> Secure Erase also reaches old copies of pages in the spare
+NAND area. A VeraCrypt volume on top of a "zeroed" disk with a full format ends up as perfectly uniform
+random noise over the whole surface, without any remnants of the disk's previous life.</div>
+
+<!-- ================= 3a ================= -->
+<h2 id="p3n">3a. NVMe: erasing the disk and preparation (instead of sections 2–3)</h2>
+<p>For NVMe SSDs (<code>/dev/nvme0n1</code>) the <code>hdparm --security-*</code> commands of section 3 are <b>not suitable</b>: NVMe has its own
+erase commands — <code>nvme sanitize</code> and <code>nvme format</code> (package <code>nvme-cli</code>). The other sections (4–6, 8–11)
+apply unchanged if you substitute <code>DEV=/dev/nvme0n1</code> (NVMe partitions are named <code>nvme0n1p1</code>, not
+<code>sdX1</code>; in the checks use <code>ls "$DEV"*</code>). All commands below are run as root and <b>destroy data irreversibly</b>.</p>
+
+<h3>3a.1. Find the right disk (twice, by serial number)</h3>
+<pre>pacman -S --needed nvme-cli
+nvme list                                   <span class="c"># Node, SN, Model, size</span>
+lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,MOUNTPOINTS
+findmnt -rno SOURCE / ; swapon --show       <span class="c"># the system disk and swap: do not touch them!</span>
+CTRL=/dev/nvme1          <span class="c"># controller (character device): sanitize, id-ctrl — use your own number</span>
+DEV=/dev/nvme1n1         <span class="c"># namespace (block device): format and VeraCrypt</span></pre>
+<p class="dim">The <code>nvmeX</code> numbers may change between boots: compare them with <code>nvme list</code> before every session.</p>
+
+<h3>3a.2. What the disk can do (check BEFORE erasing)</h3>
+<pre>nvme id-ctrl -H "$CTRL" | grep -A4 -iE '^sanicap|^fna'
+<span class="c">#  sanicap [0:0] Crypto Erase Sanitize Supported   → --sanact=4 is possible
+#          [1:1] Block Erase Sanitize Supported    → --sanact=2 is possible
+#          [2:2] Overwrite Sanitize Supported      → --sanact=3 is possible (slow, wears the NAND)
+#  fna     [2:2] Crypto Erase Supported as part of Secure Erase → format --ses=2 is possible</span>
+nvme list-ns "$CTRL"                                <span class="c"># there should be exactly one namespace</span>
+nvme id-ns -H "$DEV" | grep -E 'LBA Format|in use'  <span class="c"># sector sizes; "in use" = the current one</span>
+nvme id-ns -H "$DEV" | grep -A3 -i dlfeat           <span class="c"># what is read after erasing (zeros or not)</span>
+lsblk -D "$DEV"                                     <span class="c"># TRIM: DISC-MAX != 0B</span></pre>
+
+<h3>3a.3. Remove old signatures</h3>
+<pre>umount "$DEV"* 2&gt;/dev/null || true
+wipefs -a "$DEV"p* 2&gt;/dev/null || true    <span class="c"># partition signatures (if any)</span>
+wipefs -a "$DEV"                          <span class="c"># the partition table and signatures of the whole disk</span></pre>
+
+<h3>3a.4. Hardware erase (choose ONE option)</h3>
+<p><b>A. Sanitize — the best option.</b> It erases the whole controller, including the spare area (overprovisioning) and the caches;
+if power is lost, the erase continues after power-on.</p>
+<pre>nvme sanitize "$CTRL" --sanact=2        <span class="c"># Block Erase: physically erases the NAND blocks (preferred)</span>
+<span class="c"># or, if Block Erase is not supported:</span>
+nvme sanitize "$CTRL" --sanact=4        <span class="c"># Crypto Erase: changes the disk's internal key</span>
+watch -n 2 "nvme sanitize-log $CTRL"    <span class="c"># wait for: SPROG 65535 and SSTAT "completed successfully"</span></pre>
+<p>While sanitize runs, do not power off or suspend the machine; the disk answers with errors in the meantime — this is normal.</p>
+<p><b>B. If sanitize is not supported — <code>nvme format</code> with Secure Erase:</b></p>
+<pre>LBAF=$(nvme id-ns -H "$DEV" | sed -n 's/^LBA Format *\([0-9]*\).*in use.*/\1/p')   <span class="c"># the current format</span>
+echo "LBAF=$LBAF"                       <span class="c"># should be a number (usually 0)</span>
+nvme format "$DEV" --lbaf="$LBAF" --ses=1   <span class="c"># User Data Erase (10 seconds to press Ctrl-C; --force removes the pause)</span>
+<span class="c"># or (if fna [2:2] = 1):</span>
+nvme format "$DEV" --lbaf="$LBAF" --ses=2   <span class="c"># Cryptographic Erase</span></pre>
+<p><b>C. The disk supports neither A nor B:</b> <code>blkdiscard -f "$DEV"</code>. Then the VeraCrypt full format (section 5.3) overwrites the whole capacity.</p>
+<pre>nvme ns-rescan "$CTRL"
+dd if="$DEV" bs=1M count=8 status=none | od -An -tx1 -v | sort | uniq -c | sort -rn | head -3
+lsblk -f "$DEV"; ls "$DEV"*             <span class="c"># no file systems and no partitions nvmeXn1pY</span></pre>
+<p class="dim">After Block Erase or format you usually read zeros (or FF — see DLFEAT); after Crypto Erase random bytes may be read —
+that is also normal.</p>
+
+<div class="warn"><b>NVMe through a USB adapter</b> (the disk appears as <code>/dev/sdX</code>): USB↔NVMe bridges (JMicron, Realtek,
+ASMedia) usually <b>do not pass</b> <code>nvme sanitize</code> and <code>nvme format</code>; <code>hdparm --security-*</code>
+does not apply to NVMe either. Only TRIM (<code>blkdiscard</code>) reliably goes through such an adapter.
+If the disk is new and never held data, hardware erase is not needed — the VeraCrypt full format
+(section 5.3) is enough. If it held data, connect the disk directly to an M.2 slot (or to a Thunderbolt enclosure, where it appears as
+<code>/dev/nvmeX</code>), do 3a.4, then put it back into the adapter. Do not change the LBA format after the volume has been created.</div>
+<div class="note"><b>What was checked:</b> in QEMU with an emulated NVMe (<code>tests/logs/</code>) these were run: <code>nvme list</code>,
+<code>id-ctrl -H</code>, <code>id-ns -H</code>, extracting <code>LBAF</code>, <code>nvme format --ses=1</code> (the marker was erased, zeros are read),
+<code>blkdiscard</code>. The emulator does not support <code>nvme sanitize</code> (<code>sanicap = 0</code>, the command is rejected), so
+sanitize and <code>sanitize-log</code> were not tested on a real disk; the emulator accepts <code>--ses=2</code> although
+<code>fna</code> declares Crypto Erase unsupported — that case is not representative either.</div>
+
+<!-- ================= 4 ================= -->
+<h2 id="p4">4. Secrets: password + keyfiles</h2>
+
+<div class="note"><b>"5 passwords as in LUKS": no.</b> VeraCrypt has <b>no key slots</b> — one header,
+one password (+PIM, +keyfiles). Ways to strengthen it and their analogues:
+<ul>
+<li><b>Password + N keyfiles</b> (recommended) — a second factor, kept on a USB stick;</li>
+<li><b>Outer + hidden volume = two passwords</b> — two independent headers in one device; the hidden volume
+additionally gives plausible deniability (see 5.4);</li>
+<li>if you specifically need independent password slots as in LUKS2, that is a different tool, and LUKS leaves an
+open <code>LUKS2</code> header on the disk, which breaks stealth; it does not fit our scenario.</li>
+</ul></div>
+
+<h3>4.1. Create keyfiles (not on this same disk!)</h3>
+<pre><span class="c"># two independent keyfiles: one on a USB stick, one on the machine (or in a password store)</span>
+veracrypt -t --create-keyfile /mnt/usb/keyfile_a.dat --random-source=/dev/urandom
+veracrypt -t --create-keyfile /root/.local/share/keys/keyfile_b.dat --random-source=/dev/urandom
+chmod 600 /mnt/usb/keyfile_a.dat /root/.local/share/keys/keyfile_b.dat
+sha256sum /mnt/usb/keyfile_a.dat /root/.local/share/keys/keyfile_b.dat   <span class="c"># for an integrity check</span></pre>
+<p class="dim">VeraCrypt uses the first 1 MiB of each file; the size is not critical. Losing or changing
+any keyfile = losing access to the volume (keep a backup in a safe place).</p>
+
+<h3>4.2. The password</h3>
+<p>A long passphrase (6–8 random words, diceware will do). Passing the password to commands with
+<code>-p</code> is undesirable (visible in <code>ps</code> and in the history) — use <code>--stdin</code>:
+<code>read -rsp 'Password: ' PASS; printf '%s' "$PASS" | veracrypt -t --stdin ...</code>.
+<code>--stdin</code> reads <b>only the first line</b> of standard input — one password. You cannot pass "old and new
+password" through it (see section 9). Since 1.26.30 an empty/oversized password in <code>--stdin</code> is rejected (release notes).</p>
+
+<!-- ================= 5 ================= -->
+<h2 id="p5">5. Creating the volume: AES + Argon2id on a raw device</h2>
+
+<h3>5.1. About "AES + Argon2id + BLAKE2b"</h3>
+<p>VeraCrypt 1.26.29 added <b>Argon2id</b> (RFC 9106) as an alternative KDF (for non-system volumes).
+You do not need to choose a separate "BLAKE2b-512": <b>Argon2id uses BLAKE2b internally</b>
+(see the Argon2id page of the documentation). Result: <code>--encryption=AES</code> (AES-256-XTS) +
+<code>--hash=Argon2id</code> = exactly the combination you asked for. In the PBKDF2 path the PRF list has
+HMAC-BLAKE2s-256, HMAC-SHA-512 and others, but with Argon2id no hash is selected — it is built in.</p>
+
+<h3>5.2. PIM parameters for Argon2id (from the source, <code>get_argon2_params</code>)</h3>
+<table>
+<tr><th>PIM</th><th>Memory (m_cost)</th><th>Iterations (t_cost)</th><th>Comment</th></tr>
+<tr><td>0</td><td>416 MiB</td><td>6</td><td>default (PIM=0 → 12)</td></tr>
+<tr><td>12</td><td>416 MiB</td><td>6</td><td>default</td></tr>
+<tr><td>31</td><td><b>1024 MiB (maximum)</b></td><td>13</td><td>maximum memory without extra iterations — "the coolest"</td></tr>
+<tr><td>&gt;31</td><td>1024 MiB (cap)</td><td>13 + (PIM−31)</td><td>memory no longer grows, only time grows</td></tr>
+</table>
+<p class="dim">Formula: <code>m_cost = min(64 + (PIM−1)×32 MiB, 1024 MiB)</code>; parallelism is fixed = 1.
+You must remember the PIM: it is not guessed automatically when mounting.</p>
+
+<h3>5.3. Creating the volume on the whole disk (full format, no partition table)</h3>
+<pre><span class="c"># 1) set the variables</span>
+DEV=/dev/sdX
+PIM=31                                   <span class="c"># maximum Argon2id memory (needs &gt;1 GiB of free RAM when mounting)</span>
+K1=/mnt/usb/keyfile_a.dat
+K2=/root/.local/share/keys/keyfile_b.dat
+
+<span class="c"># 2) create the volume (AES-256-XTS + Argon2id, whole disk, full format)</span>
+read -rsp 'New password: ' PASS; echo
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --create "$DEV" \
+  --volume-type=normal \
+  --encryption=AES \
+  --hash=Argon2id \
+  --pim="$PIM" \
+  --keyfiles="$K1,$K2" \
+  --filesystem=none \
+  --random-source=/dev/urandom
+unset PASS</pre>
+<div class="note"><b>What happens:</b> the header (512 bytes: salt + an encrypted XTS block with the "VERA" magic inside)
+is written to the start of the device, the backup copy to the last 128 KiB, and all the remaining capacity is filled with
+random data (encrypting zeros with a temporary key). No MBR/GPT and no file system remain on the disk.
+<b>Do not use <code>--quick</code>:</b> it leaves old data in the data area.</div>
+<p class="dim">If a partition table is left on the device, VeraCrypt refuses to create the volume: "Error: The selected device contains partitions …
+remove all partitions" (checked). First run <code>wipefs -a /dev/sdX</code> (section 3.3; for NVMe — 3a.3).</p>
+<p class="dim">A full format of a terabyte disk runs at the SU650's write speed (hundreds of MB/s in the SLC cache,
+then ~100–150 MB/s) — that is hours. Run it in <code>tmux</code>/<code>screen</code> or at the console.</p>
+
+<h3>5.4. (Optional) Hidden volume — a second password + deniability</h3>
+<p>The order from the official CLI help: an outer volume without a file system and without quick → the hidden one inside → mount the outer
+volume with hidden-volume protection → create a file system on the outer one → fill the outer one with "decoy" data.</p>
+<pre><span class="c"># the outer volume was already created in 5.3 (no file system, full format)
+# the hidden volume (its own password/keyfiles):</span>
+<span class="c"># the size of the hidden volume is set by --size (do not put a comment inside the command, see below)</span>
+read -rsp 'Hidden volume password: ' HPASS; echo
+printf '%s' "$HPASS" | veracrypt -t --stdin --non-interactive \
+  --create "$DEV" \
+  --volume-type=hidden \
+  --size=300G \
+  --encryption=AES --hash=Argon2id --pim="$PIM" \
+  --keyfiles="$K1,$K2" \
+  --filesystem=none --random-source=/dev/urandom
+unset HPASS</pre>
+<div class="warn"><b>An error of the first edition:</b> there the line <code>--size=300G   # hidden volume size \</code> contained a comment
+<i>before</i> the backslash. In bash <code>#</code> turns the rest of the line (including the <code>\</code>) into a comment, the line
+is not continued, and the next line runs as a separate command:
+<code>--encryption=AES: command not found</code> (reproduced, <code>tests/logs/</code>). Put comments on a separate line above the command
+or after the last line that has no <code>\</code>.</div>
+
+<h3>5.5. What to do after creating the hidden volume (checked on 1.26.31)</h3>
+<pre><span class="c"># 1) the hidden volume's file system: open it with its own password, create ext4, put the data in</span>
+read -rsp 'Hidden volume password: ' HPASS; echo
+printf '%s' "$HPASS" | veracrypt -t --stdin --non-interactive \
+  --mount "$DEV" --filesystem=none --pim="$PIM" --keyfiles="$K1,$K2"
+unset HPASS
+mkfs.ext4 -m 0 -L hidden /dev/mapper/veracrypt1
+mkdir -p /mnt/vault; mount /dev/mapper/veracrypt1 /mnt/vault     <span class="c"># ... put the secret files in ...</span>
+umount /mnt/vault; veracrypt -t -u "$DEV"
+
+<span class="c"># 2) mount the OUTER volume with hidden-volume protection: it asks for the outer password first, then the hidden one</span>
+veracrypt -t --protect-hidden=yes --pim="$PIM" --keyfiles="$K1,$K2" \
+  --protection-pim="$PIM" --protection-keyfiles="$K1,$K2" --filesystem=none "$DEV"
+veracrypt -t -l -v                         <span class="c"># Virtual Device: /dev/loopN, Hidden Volume Protected: Yes</span>
+
+<span class="c"># 3) the outer volume's file system — FAT32 (or exFAT: mkfs.exfat -L OUTER), NOT ext4 (explained below); N is the number from "Virtual Device"</span>
+mkfs.vfat -F 32 -n OUTER /dev/loopN
+mkdir -p /mnt/outer; mount /dev/loopN /mnt/outer                  <span class="c"># ... copy the "decoy" files in ...</span>
+umount /mnt/outer; veracrypt -t -u "$DEV"</pre>
+<div class="warn"><b>With protection there is no block device <code>/dev/mapper/veracryptN</code>:</b> VeraCrypt switches
+to the FUSE driver, and the virtual device is <code>/dev/loopN</code> (see <code>veracrypt -t -l -v</code>).
+<b>Do not create ext4 on the outer volume (as the first edition advised).</b> <code>mkfs.ext4</code> writes metadata across the whole device
+(backup superblocks, the journal), reaches the hidden volume area, the protection fires and the write is blocked
+(<code>I/O error</code> in <code>dmesg</code>, <code>mkfs.ext4: Input/output error</code>), and on unmounting VeraCrypt
+warns "Data were attempted to be saved to the hidden volume area". The hidden volume stays intact, but the outer file system is not created
+(according to <code>veracrypt -t --help</code> the volume is then switched to read-only mode).
+FAT32 and exFAT write their metadata at the start of the device — <code>mkfs.vfat -F 32</code> and <code>mkfs.exfat</code> go through (checked; <code>mkfs.vfat</code> is from dosfstools, <code>mkfs.exfat</code> from exfatprogs). NTFS was not checked.
+After that always mount the outer volume with <code>--protect-hidden=yes</code>: when data reaches the hidden volume area, VeraCrypt
+blocks the write (<code>Hidden Volume Protected: Yes (damage prevented!)</code>) and the hidden volume is not harmed; otherwise the write overwrites the hidden volume.</div>
+
+<!-- ================= 6 ================= -->
+<h2 id="p6">6. ext4 inside the volume and mounting from the console</h2>
+
+<h3>6.1. The first time: create ext4 inside the volume</h3>
+<pre><span class="c"># 1) mount the volume without a file system — the block device /dev/mapper/veracryptN (dm-crypt) appears</span>
+read -rsp 'Password: ' PASS; echo
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --mount "$DEV" --filesystem=none --pim="$PIM" --keyfiles="$K1,$K2"
+unset PASS
+
+veracrypt -t -l                          <span class="c"># you will see: /dev/sdX  /dev/mapper/veracrypt1  -</span>
+
+<span class="c"># 2) create ext4 on the virtual device (substitute the real one from the output above!)</span>
+mkfs.ext4 -m 0 -L vault /dev/mapper/veracrypt1
+
+<span class="c"># 3) mount and check</span>
+mkdir -p /mnt/vault
+mount -o noatime /dev/mapper/veracrypt1 /mnt/vault
+echo test &gt; /mnt/vault/.check &amp;&amp; cat /mnt/vault/.check &amp;&amp; rm /mnt/vault/.check
+
+<span class="c"># 4) unmount (IMPORTANT: the volume is unmounted by the volume path or the mount point)</span>
+umount /mnt/vault
+veracrypt -t -u "$DEV"                   <span class="c"># or: veracrypt -t -u /mnt/vault</span></pre>
+<div class="note"><b>Unmounting: <code>-u</code> / <code>--unmount</code>.</b> The <code>-d</code> / <code>--dismount</code> switch is
+deprecated in 1.26.x: <code>veracrypt -t --help</code> prints "Unmount volume (deprecated: use 'unmount')". It still works for now,
+but use <code>-u</code>. Without an argument <code>veracrypt -t -u</code> unmounts all volumes; <code>-u /mnt/vault</code> also
+unmounts the file system, so a separate <code>umount</code> before it is not required (checked).</div>
+<div class="warn"><b>A subtlety (checked):</b> <code>veracrypt -t -u /dev/mapper/veracrypt1</code> prints
+"No such volume is mounted" — you must unmount by the <b>volume path</b> (<code>-u /dev/sdX</code>) or by the
+<b>mount point</b> (<code>-u /mnt/vault</code>).</div>
+
+<h3>6.2. Everyday use</h3>
+<pre><span class="c"># mount in one call (the file system is detected automatically, or give --filesystem=ext4)
+# the mount point must already exist: otherwise "mount point does not exist"
+# (since 1.26.31 VeraCrypt creates directories only for the default names /media/veracryptN)</span>
+mkdir -p /mnt/vault
+read -rsp 'Password: ' PASS; echo
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --mount "$DEV" /mnt/vault --filesystem=ext4 --pim="$PIM" --keyfiles="$K1,$K2"
+unset PASS
+<span class="c"># ... work in /mnt/vault ...</span>
+
+<span class="c"># unmount</span>
+umount /mnt/vault
+veracrypt -t -u "$DEV"
+
+<span class="c"># state</span>
+veracrypt -t -l</pre>
+
+<h3>6.3. Wrapper scripts</h3>
+<pre><span class="c">#!/usr/bin/env bash   # ~/bin/vc-mount.sh</span>
+set -euo pipefail
+DEV=/dev/sdX; MNT=/mnt/vault; PIM=31
+KF=/mnt/usb/keyfile_a.dat,/root/.local/share/keys/keyfile_b.dat
+read -rsp 'Password: ' PASS; echo
+sudo mkdir -p "$MNT"
+printf '%s' "$PASS" | sudo veracrypt -t --stdin --non-interactive \
+  --mount "$DEV" "$MNT" --filesystem=ext4 --pim "$PIM" --keyfiles "$KF"
+unset PASS; echo "mounted at $MNT"</pre>
+<pre><span class="c">#!/usr/bin/env bash   # ~/bin/vc-umount.sh</span>
+set -euo pipefail
+MNT=/mnt/vault; DEV=/dev/sdX
+sudo umount "$MNT" 2&gt;/dev/null || true
+sudo veracrypt -t --non-interactive -u "$DEV"
+echo "volume unmounted"</pre>
+
+<h3>6.4. The file system at creation time and mount options (checked on a file container, 1.26.31)</h3>
+<pre><span class="c"># the file system can be created right when the volume is created — instead of step 2 of 6.1. These work: ext2, ext3, ext4, FAT</span>
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --create /path/to/vol.hc --size=64M --volume-type=normal --encryption=AES --hash=Argon2id --pim=12 \
+  --keyfiles= --filesystem=ext4 --random-source=/dev/urandom
+
+<span class="c"># read-only: the file system is mounted ro</span>
+veracrypt -t -m ro --mount /path/to/vol.hc /mnt/vault --pim=12 -k ""
+<span class="c"># mount(8) options for the file system inside the volume</span>
+veracrypt -t --mount /path/to/vol.hc /mnt/vault --pim=12 -k "" --fs-options=noatime,nodev,nosuid</pre>
+<p class="dim">Checked: after <code>-m ro</code> a write gives "Read-only file system"; <code>--fs-options</code> shows up in <code>findmnt</code>
+(<code>rw,nosuid,nodev,noatime</code>). For <code>--filesystem=exfat|ntfs|btrfs</code> VeraCrypt calls an external <code>mkfs.*</code>; if it is missing,
+creation fails with "mkfs.exfat not found in system directories" (the test image had none of them). The value <code>xfs</code> is not accepted
+("Unknown option: xfs"). <code>--filesystem=none</code> disables creating and mounting a file system.</p>
+
+<!-- ================= 7 ================= -->
+<h2 id="p7">7. TRIM: how to check that it does not reach the SSD</h2>
+<p>On Linux VeraCrypt (kernel-crypto mode, which is the default) creates the dm-crypt device <b>without</b> the
+<code>allow_discards</code> option. So discard/TRIM from the file system inside the volume <b>does not reach the SSD</b>: <code>fstrim</code>
+answers "the discard operation is not supported", <code>lsblk -D /dev/mapper/veracrypt1</code> shows <code>DISC-MAX 0B</code>,
+and <code>dmsetup table</code> has no <code>allow_discards</code>. This was checked on 1.26.31 (<code>tests/logs/</code>); in the source the table
+is assembled in <code>src/Core/Unix/Linux/CoreLinux.cpp</code> (<code>dmCreateArgs</code>) only from the cipher, the key, the offsets and the
+device — with no optional parameters.</p>
+<div class="warn"><b>A discrepancy with the official documentation.</b> The "Trim Operation" page says that on Linux VeraCrypt
+"does not block the trim operation" with kernel crypto and that <code>-m nokernelcrypto</code> is needed to block it. On 1.26.31 this was
+not confirmed: discard does not pass even without <code>nokernelcrypto</code>. So do not rely on the documentation or on this
+manual — check your own build with the commands below. If in your build <code>dmsetup table</code> does contain
+<code>allow_discards</code>, consider TRIM enabled. This was not checked on a real SSD: the test ran in a virtual machine.</div>
+
+<pre><span class="c"># 1) does the disk advertise TRIM at all? (SATA; for NVMe lsblk -D is enough)</span>
+hdparm -I /dev/sdX | grep -i trim          <span class="c"># "Data Set Management TRIM supported"</span>
+lsblk -D /dev/sdX                          <span class="c"># DISC-GRAN/DISC-MAX (0B — not advertised)</span>
+cat /sys/block/sdX/queue/discard_granularity /sys/block/sdX/queue/discard_max_bytes
+
+<span class="c"># 2) is discard passed through the volume?
+#    mount the volume (section 6.2), then:</span>
+lsblk -D /dev/mapper/veracrypt1            <span class="c"># DISC-MAX 0B → discard does not pass</span>
+dmsetup table | grep veracrypt             <span class="c"># the crypt line has no "allow_discards" → it does not pass</span>
+fstrim -v /mnt/vault                       <span class="c"># "the discard operation is not supported"</span></pre>
+<div class="note"><b>What this means for stealth:</b> deleted blocks inside the volume are not zeroed on the SSD, the "map" of free and
+used space does not leak (see section 11 and test T4). Do not add <code>discard</code> to the mount options and do not enable
+<code>allow_discards</code> by hand (<code>dmsetup reload</code>) — that is exactly how the map of T4 appears. The option
+<code>-m nokernelcrypto</code> is unrelated to TRIM: it switches the volume to the FUSE driver, and there is no block device
+<code>/dev/mapper/veracrypt*</code> in that mode.</div>
+
+<!-- ================= 8 ================= -->
+<h2 id="p8">8. Checking stealth after creation</h2>
+<pre><span class="c"># the disk has no partition table, no file system, no signatures:</span>
+wipefs /dev/sdX                  <span class="c"># empty</span>
+blkid -p /dev/sdX                <span class="c"># nothing</span>
+fdisk -l /dev/sdX                <span class="c"># only the "Disk /dev/sdX: …" lines — no "Disklabel type" and no partition list</span>
+lsblk -f /dev/sdX                <span class="c"># the FSTYPE column is empty</span>
+ls /dev/sdX*                     <span class="c"># only /dev/sdX itself, no /dev/sdX1</span>
+
+<span class="c"># statistics: the whole disk is uniform noise (χ² ≈ 255±23 for a random megabyte)</span>
+python3 - &lt;&lt;'EOF'
+import collections
+d = open('/dev/sdX','rb').read(1048576)          # 1 MiB (or head -c 1M /dev/sdX | ...)
+c = collections.Counter(d)
+n, k = len(d), 256
+chi = sum((v - n/k)**2 for v in c.values()) * k / n
+print(f'chi2 = {chi:.1f}   (random data: ~255, structured: thousands and above)')
+EOF
+
+<span class="c"># the volume header is random (64-byte salt + 448 encrypted bytes; the VERA magic only after the password)</span>
+dd if=/dev/sdX bs=512 count=1 status=none | od -An -tx1 | head -2</pre>
+
+<!-- ================= 9 ================= -->
+<h2 id="p9">9. Maintenance: changing the password, header backup</h2>
+
+<h3>9.1. Changing the password / PIM / keyfiles — interactively only</h3>
+<pre><span class="c"># VeraCrypt asks every question itself, one by one; passwords are not echoed</span>
+veracrypt -t -C "$DEV" --random-source=/dev/urandom</pre>
+<p>The order of the questions (checked on 1.26.31, <code>tests/logs/</code>):</p>
+<table>
+<tr><th>#</th><th>Question</th><th>What to enter</th></tr>
+<tr><td>1</td><td><code>Enter password:</code></td><td>the current password</td></tr>
+<tr><td>2</td><td><code>Enter current PIM:</code></td><td>the current PIM (12 for the scheme above)</td></tr>
+<tr><td>3</td><td><code>Enter keyfile [none]:</code>, then <code>[finish]</code></td><td><b>only if the volume could not be opened without keyfiles</b>: the current keyfiles one by one, an empty line ends the list.
+If the keyfiles are given on the command line (<code>--keyfiles=F1,F2</code>) or the volume has none, this question does not appear</td></tr>
+<tr><td>4</td><td><code>Enter new password:</code> and <code>Re-enter password:</code></td><td>the new password, twice</td></tr>
+<tr><td>5</td><td><code>Enter new PIM:</code></td><td>the new PIM</td></tr>
+<tr><td>6</td><td><code>Keep current keyfiles? (y=Yes/n=No) [Yes]:</code> — if the volume has keyfiles;
+if it has none — straight to <code>Enter new keyfile [none]:</code></td><td>Enter = keep the current ones; <code>n</code> → the new keyfiles one by one (<code>Enter new keyfile [none]:</code>, then <code>[finish]</code>), an empty line ends the list</td></tr>
+</table>
+<p>At the end it prints "Password, PIM and/or keyfile(s) successfully changed". The KDF can be changed at the same time with <code>--new-hash=…</code>
+(for example <code>--new-hash=SHA-512</code>; checked). Careful: with <code>-C</code> the option <code>--hash=…</code> sets the KDF used to open the <i>current</i> header
+(on an Argon2id volume <code>-C --hash=SHA-512</code> ended with "Incorrect PRF (hash)"), although the help says the KDF is changed with <code>--hash</code>.</p>
+<div class="danger"><b>Do not use the command from the first edition:</b>
+<pre>printf '%s\n%s' "$OLD" "$NEW" | veracrypt -t --stdin --non-interactive -C "$DEV" ... --new-keyfiles="$K1,$K2"</pre>
+<code>--stdin</code> reads only the <b>first</b> line of standard input — one password; the "new password" on the second line is lost.
+VeraCrypt 1.26.31 reports success and in fact sets an <b>empty password</b>: the volume opens with the keyfiles alone
+(<code>-p ""</code>), while neither the old nor the "new" password fits. Reproduced on a container: <code>tests/logs/</code>, checks "9 BUG reproduced".
+If you have already changed a password with this command, change it again interactively (the command above) and check that the volume opens with the intended password.</div>
+<p>Good to know:</p>
+<ul>
+<li>Only the header (primary and backup) is changed; the master key that encrypts the data stays the same (per the VeraCrypt documentation; not tested in the virtual machine).</li>
+<li>Old header backups still open with the <i>old</i> password: delete them and make a new backup (9.2).
+If the old password may have leaked and someone may have copied the header or a disk image, changing the password is not enough — create a new volume (a new master key) and move the data.</li>
+<li>There is also a non-interactive variant (<code>--new-password=…</code>, <code>--new-pim=…</code>, <code>--new-keyfiles=…</code>), but then the new password
+is visible in <code>ps</code> and in the shell history; it is not recommended for regular use.</li>
+</ul>
+
+<h3>9.2. Header backup and restore</h3>
+<pre><span class="c"># header backup (protects against damage to the first 128 KiB; store it OFF the disk). The command is interactive: it asks for the
+# password, PIM, keyfiles (of the outer volume), "does the volume contain a hidden volume" (Enter = no), a confirmation and the backup file name.
+# Without --random-source VeraCrypt demands at least 320 randomly typed characters.</span>
+veracrypt -t --backup-headers --random-source=/dev/urandom "$DEV"
+
+<span class="c"># restore: 1) from the copy inside the volume (in the last 128 KiB) or 2) from an external file</span>
+veracrypt -t --restore-headers "$DEV"
+
+<span class="c"># if the primary header is damaged, the volume can be opened using the embedded copy:</span>
+veracrypt -t -m headerbak --mount "$DEV" ...</pre>
+<p class="dim">Checked on 1.26.31 (the first 128 KiB of the device zeroed with <code>dd</code>): a plain mount fails, a mount with
+<code>-m headerbak</code> works, <code>--restore-headers</code> (both variants) brings the volume back to a working state. A restore
+also brings back the password that was valid when the backup was made.</p>
+
+<!-- ================= 10 ================= -->
+<h2 id="p10">10. Safe-use checklist</h2>
+<ul>
+<li><b>Password</b> — only <code>--stdin</code>/interactively, not through <code>-p</code> (visible in <code>ps</code> and in the history).</li>
+<li><b>Remember the PIM</b>: an Argon2id volume will not open without the correct <code>--pim</code> (there is no guessing).</li>
+<li><b>Keyfiles</b>: keep a backup; a disk + keyfile on one USB stick = one point of failure/compromise.</li>
+<li><b>Do not mount the volume</b> on machines with an unencrypted system where stealth matters: traces remain in logs
+(Windows Event 98 with <code>\Device\VeraCryptVolumeXX</code>, shellbags and so on; the Linux console version does not write the
+<code>History.xml</code> history, but the file manager/journals do).</li>
+<li><b>Memory</b>: if a running machine is seized, the keys may be in RAM; power the computer off when seizure is a threat.</li>
+<li><b>Keep up to date.</b> What the official release notes (<a href="https://veracrypt.io/en/Release%20Notes.html">veracrypt.io</a>) say:
+<br>— 1.26.29 fixed GHSA-jjcr-75w7-58jp / CVE-2026-54073 (listed in the Windows section): a quick format of a hidden volume in a
+<b>file container</b> left plaintext zero sectors every 128 MiB, which could damage plausible deniability.
+Affected are hidden volumes in file containers created with versions <b>1.26.6–1.26.28</b> (a regression of 1.26.6); they must be created again.
+The first edition of this manual gave the range wrongly ("1.26.6–1.26.24"). The release notes do not say this about hidden volumes on a raw device, as in
+section 5.4.
+<br>— 1.26.30 (Linux/macOS/BSD): CVE-2026-77372 (a heap buffer overflow when deserializing requests of the privileged service), leaking of
+the service's file descriptors into child processes; for Linux/FreeBSD also GHSA-wf3r-pjv3-fcxx (the generic installer; distribution packages and
+AppImage are not affected); <code>--stdin</code> no longer silently accepts an empty password.
+<br>— 1.26.31: programs launched by VeraCrypt no longer inherit its open files, devices and internal pipes.
+<br>Use 1.26.31 or newer.</li>
+<li><b>A disk pulled out of the computer</b>: nothing can be done with it without the password/keyfiles — the header and data
+are indistinguishable from random; the only real threat is password guessing (Argon2id 1 GiB / 13 iterations makes it expensive).</li>
+</ul>
+
+<!-- ================= 11 ================= -->
+<h2 id="p11">11. Ready-made scheme: one SSD — one volume — one ext4 (white noise, no hidden volumes)</h2>
+<p>The minimal "all in one" configuration: the whole disk is a single VeraCrypt volume on a raw device
+(no partition table), with one ext4 inside. After a full format <b>the whole disk reads as
+uniform white noise</b>: no MBR/GPT, no file system, no signatures — checked on the test bench (section
+"Appendix", T3).</p>
+
+<pre><span class="c"># 0) make sure of the device (by serial number!), see section 3.1</span>
+lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN
+DEV=/dev/sdX
+
+<span class="c"># 1) preparation: old data out, including hidden NAND blocks (section 3)</span>
+umount ${DEV}* 2&gt;/dev/null || true
+wipefs -a $DEV
+hdparm --user-master u --security-set-pass NULL $DEV         <span class="c"># SATA only; for NVMe — section 3a (nvme sanitize / format)</span>
+hdparm --user-master u --security-erase-enhanced NULL $DEV   <span class="c"># if frozen — suspend/resume or hotplug</span>
+
+<span class="c"># 2) the keyfile (keep it OFF the disk!)</span>
+veracrypt -t --create-keyfile /mnt/usb/keyfile.dat --random-source=/dev/urandom
+
+<span class="c"># 3) the volume on the whole disk: AES-256-XTS + Argon2id, FULL format (this is the white noise)</span>
+read -rsp 'Password: ' PASS; echo
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --create $DEV --volume-type=normal \
+  --encryption=AES --hash=Argon2id --pim=12 \
+  --keyfiles=/mnt/usb/keyfile.dat \
+  --filesystem=none --random-source=/dev/urandom
+unset PASS
+
+<span class="c"># 4) once: create ext4 inside the volume
+#    (we type the password again: after unset PASS in step 3 the variable is empty, and with "$PASS" the volume would not open)</span>
+read -rsp 'Password: ' PASS; echo
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --mount $DEV --filesystem=none --pim=12 --keyfiles=/mnt/usb/keyfile.dat
+unset PASS
+mkfs.ext4 -m 0 -L vault /dev/mapper/veracrypt1
+veracrypt -t -u $DEV
+
+<span class="c"># 5) everyday use (the mount point must exist)</span>
+mkdir -p /mnt/vault
+read -rsp 'Password: ' PASS; echo
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --mount $DEV /mnt/vault --filesystem=ext4 --pim=12 --keyfiles=/mnt/usb/keyfile.dat
+unset PASS
+<span class="c"># ... work in /mnt/vault ...</span>
+umount /mnt/vault &amp;&amp; veracrypt -t -u $DEV
+
+<span class="c"># 6) stealth check (section 8): should be empty and uniform</span>
+wipefs $DEV; blkid -p $DEV; fdisk -l $DEV; lsblk -f $DEV</pre>
+
+<h3>Why this gives deniability and white noise</h3>
+<ul>
+<li>A <b>full format</b> fills every byte of the disk with random data — entropy χ² ≈ 255,
+~0.4% zeros, no "islands" of an old file system (on the test bench: 228–256 in all regions).</li>
+<li><b>No partition table and no signatures</b>: the string "VERA" lies inside the encrypted header,
+it is not on the disk; <code>wipefs</code>/<code>blkid</code>/<code>fdisk</code> find nothing.</li>
+<li><b>Deniability without a hidden volume</b> = the story "the disk was simply wiped with random data by a utility" —
+this is a scenario officially recognized by VeraCrypt (see Plausible Deniability). As long as the password is not known,
+a volume cannot be told apart from a wiped disk.</li>
+<li><b>TRIM does not spoil the picture</b>: in 1.26.31 (as in 1.26.29) on Linux the dm table is created without
+<code>allow_discards</code> (checked: <code>fstrim</code> answers "not supported"). Deleted files
+stay as cipher noise, the disk is not "stained" with zeros. Do not add <code>discard</code> to the
+mount options and do not touch the dm table by hand.</li>
+</ul>
+
+<div class="warn"><b>Two caveats:</b>
+<ol>
+<li><b>Deniability without a hidden volume works as long as nobody demands the password under pressure.</b>
+A hidden volume gives a "decoy" password; with a single volume there is one story — "this is a wiped disk".
+If your threat model does not include coercion, the scheme is sufficient.</li>
+<li><b>Do not lose the PIM and the keyfile.</b> An Argon2id volume with a different PIM will not open (there is no PIM guessing);
+losing/changing the keyfile = losing the data forever. Keep a backup of the keyfile
+in a safe place, separate from the disk.</li>
+</ol></div>
+<p class="dim">If you want the "maximum" resistance to brute force, use <code>--pim=31</code>
+(1 GiB of Argon2id memory on every mount) instead of <code>12</code>.</p>
+
+<!-- ============ lab ============ -->
+<h2 id="lab">Appendix. Lab tests on a virtual "SSD"</h2>
+<p>All checks were run on a test bench: a virtual SCSI disk <code>scsi_debug</code> of 2 GiB
+(<code>/dev/sdc</code>, with UNMAP/TRIM enabled — <code>modprobe scsi_debug dev_size_mb=2048 lbpu=1 lbprz=1</code>)
+and a 1 GiB loop device for the hidden volume test. The official console binary
+VeraCrypt 1.26.29 was used (tests T1–T5 are the results of the author of the original version of the manual; T3–T5 were partly repeated on 1.26.31 in QEMU
+(T3: <code>wipefs</code>/<code>blkid</code>/<code>fdisk</code> and the χ² of the first MiB; T4: <code>fstrim</code> and <code>dmsetup table</code> without a manually added <code>allow_discards</code>; T5: the outer and hidden volume passwords, the protection),
+see <code>tests/logs/</code> in the repository; T1–T2 were not repeated). A real ATA SECURITY ERASE is a hardware command of the controller; in the sandbox its
+effect was emulated by deterministically zeroing all LBAs (<code>blkdiscard --zeroout</code>).</p>
+
+<h3>T1. TRIM erases "deleted remnants"</h3>
+<pre>filled the disk: ext4 + files + 4 SECRET_MARKER* markers in the raw device
+grep -c SECRET_MARKER /dev/sdc            <span class="c"># → 4  (the data is visible)</span>
+blkdiscard /dev/sdc                       <span class="c"># TRIM of the whole disk</span>
+grep -c SECRET_MARKER /dev/sdc            <span class="c"># → 0  (zeros were read — the map of free blocks leaked)</span></pre>
+
+<h3>T2. Secure Erase (emulation) → a zeroed disk</h3>
+<pre>blkdiscard --zeroout /dev/sdc             <span class="c"># an analogue of the effect of ATA Secure Erase</span>
+<span class="c"># result: the first 8 MiB are all zeros; 0 markers</span></pre>
+
+<h3>T3. A VeraCrypt volume on a raw device (AES + Argon2id, full format)</h3>
+<pre>veracrypt -t --stdin --non-interactive -c /dev/sdc --volume-type=normal \
+  --encryption=AES --hash=Argon2id --pim=12 -k keyfile.dat \
+  --filesystem=none --random-source=/dev/urandom</pre>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td><code>wipefs / blkid / fdisk / lsblk -f</code></td><td>empty — no partition table, no file system, no metadata</td></tr>
+<tr><td><code>grep</code> "VERA", "TrueCrypt", markers</td><td>0 matches (the magic is inside the encrypted header)</td></tr>
+<tr><td>entropy χ² (start/data/middle/end)</td><td>228–256 against a random reference of ≈255 — uniform noise over the whole disk</td></tr>
+<tr><td>contrast: plain ext4</td><td>χ² = 2.66×10⁸ — the file system structure is visible at once</td></tr>
+</table>
+
+<h3>T4. TRIM through the volume: effectively blocked on Linux in 1.26.29–1.26.31</h3>
+<pre>fstrim -v /mnt/vault     <span class="c"># → "the discard operation is not supported"</span></pre>
+<p>The reason — in the source <code>Core/Unix/Linux/CoreLinux.cpp</code> the dm-crypt table is created
+<b>without <code>allow_discards</code></b> (re-checked on 1.26.31: <code>dmsetup table</code>). For illustration the option was added by hand in the test
+(<code>dmsetup reload … 1 allow_discards</code>): after that <code>fstrim</code> zeroed the free
+blocks, and a readable "map" appeared on the raw disk: the first ~18 blocks of 64K are random
+(the superblock and files), then solid zeros. Conclusion: with the default settings there is no leak;
+if discard is passed through by hand, deniability suffers exactly this way.</p>
+
+<h3>T5. A hidden volume: deniability and uniformity</h3>
+<pre><span class="c">outer volume 1 GiB (full format, no file system) → hidden 400 MiB inside →</span>
+<span class="c">into the hidden one: top_secret.txt; into the outer one: report.docx, vacation.jpg, movie.mkv</span></pre>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>the outer volume password</td><td>sees only harmless files (movie.mkv, report.docx, vacation.jpg)</td></tr>
+<tr><td>the hidden volume password</td><td>sees top_secret.txt — the data is intact after writing to the outer volume</td></tr>
+<tr><td>entropy in the hidden header slot (64K) and at the boundary of the hidden data</td><td>χ² ≈ 220–268, ~0.4% zeros — there is no statistical boundary, the hidden volume is indistinguishable</td></tr>
+<tr><td><code>grep</code> "TOP_SECRET", passwords</td><td>0 matches on the raw device</td></tr>
+<tr><td>a false positive</td><td>the string "VERA" happened to occur once in 2 GiB of noise (expected: ~1 per 4 GiB) — a single match proves nothing</td></tr>
+</table>
+<div class="note"><b>A side observation:</b> when mounting with hidden volume protection
+(<code>--protect-hidden=yes</code>) VeraCrypt on Linux switches to the FUSE driver
+(in the source: <code>HiddenVolumeReadOnly → NotApplicable</code> for kernel crypto) — there is no block device
+<code>/dev/mapper/veracrypt*</code> in this mode, the virtual device is <code>/dev/loopN</code>.
+<b>Clarification 2026-12:</b> the first edition said here "ext4 is created inside by an ordinary mount of the outer volume without protection" —
+this is dangerous (mkfs writes metadata into the hidden volume area too) and unnecessary: on the repeat run (1.26.31) the outer volume's file system is created
+under protection, but it must be FAT32, not ext4 — see section 5.5. Also VeraCrypt detaches the loop device when a
+file container is unmounted — reattach <code>losetup</code> after every <code>-u</code>.</div>
+
+<!-- ============ sources ============ -->
+<h2 id="src">Sources</h2>
+<ul class="dim">
+<li>Source of 1.26.31: <a href="https://github.com/veracrypt/VeraCrypt/tree/VeraCrypt_1.26.31">github.com/veracrypt/VeraCrypt</a>
+(Volume/VolumeHeader.cpp, Volume/VolumeLayout.cpp, Core/VolumeCreator.cpp, Driver/Ntdriver.c, Common/Pkcs5.c — get_argon2_params, Build/Packaging/arch/)</li>
+<li>Release and binaries: <a href="https://github.com/veracrypt/VeraCrypt/releases/tag/VeraCrypt_1.26.31">VeraCrypt 1.26.31 Releases</a>,
+<a href="https://veracrypt.io/en/Release%20Notes.html">Release Notes</a></li>
+<li>Documentation: <a href="https://veracrypt.io/en/Argon2id.html">Argon2id</a>,
+<a href="https://veracrypt.io/en/Trim%20Operation.html">Trim Operation</a>,
+<a href="https://veracrypt.io/en/Plausible%20Deniability.html">Plausible Deniability</a>,
+<a href="https://veracrypt.io/en/VeraCrypt%20Volume%20Format%20Specification.html">Volume Format Specification</a>,
+<a href="https://veracrypt.io/en/CompilingGuidelineLinux.html">Linux Build Guide</a></li>
+<li>Arch: <a href="https://archlinux.org/packages/extra/x86_64/veracrypt/">the veracrypt package in extra</a></li>
+<li>SU650: <a href="https://www.hardware-corner.net/ssd-database/ADATA-SU650-SU655/">Hardware Corner — ADATA SU650</a>,
+<a href="https://www.techpowerup.com/ssd-specs/adata-ultimate-su650-480-gb.d1002">TechPowerUp SU650</a></li>
+</ul>
+<hr>
+<p class="dim">Corrected edition: a review of the 1.26.31 source and a run of the commands on the official console binary
+VeraCrypt 1.26.31 in QEMU (creating an Argon2id volume, mounting through dm-crypt, mkfs.ext4 on /dev/mapper/veracrypt*,
+unmounting, changing the password, header backup, hidden volume). The list of corrections is in CHANGES.md in the repository.</p>
+
+</div>
+</body>
+</html>
