@@ -28,22 +28,23 @@ g.check('timeouts-about-3s', 'set timeout=3' in open(W + '/grub.cfg').read() and
 g.check('quiet-low-loglevel-no-splash', all(' quiet' in (x[2] or '') and 'loglevel=3' in (x[2] or '') and 'splash' not in (x[2] or '') for x in ie))
 def shot(name):
     p = '%s/%s-%s.ppm' % (shots, tag, name)
-    g.monitor('screendump ' + p); time.sleep(1)
+    g.monitor('screendump ' + p); time.sleep(0.2)
     im = Image.open(p); im.save(p[:-4] + '.png'); os.remove(p)
     return im
 def text_pixels(im):
     px = im.convert('L').getdata(); return sum(1 for v in px if v > 120)
-# wait for the menu to be drawn
+# wait for the menu to be drawn; press the arrow keys IMMEDIATELY (the countdown is only 3 s; any key stops it)
 t0 = time.time(); menu = None
 while time.time() - t0 < 60:
-    time.sleep(0.4)
+    time.sleep(0.2)
     im = shot('probe')
     if text_pixels(im) > 400:
         menu = im; break
 g.check('menu-visible-on-screen', menu is not None)
-if menu: shot('menu')
 for _ in range(entry - 1):
-    g.monitor('sendkey down'); time.sleep(0.3)
+    g.monitor('sendkey down'); time.sleep(0.2)
+if menu:
+    os.replace('%s/%s-probe.png' % (shots, tag), '%s/%s-menu.png' % (shots, tag))
 im = shot('selected%d' % entry)
 g.monitor('sendkey ret')
 g.wait_shell(900)

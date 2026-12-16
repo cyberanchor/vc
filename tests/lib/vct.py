@@ -78,7 +78,7 @@ class Guest:
         s = socket.socket(socket.AF_UNIX); s.connect(self.mon); s.settimeout(5)
         try: s.recv(4096)
         except Exception: pass
-        s.sendall((cmd + '\n').encode()); time.sleep(0.5)
+        s.sendall((cmd + '\n').encode()); time.sleep(0.15)
         try: r = s.recv(65536).decode(errors='replace')
         except Exception: r = ''
         s.close(); return r
