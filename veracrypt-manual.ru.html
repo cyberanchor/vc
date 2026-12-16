@@ -537,19 +537,54 @@ dd if=/dev/sdX bs=512 count=1 status=none | od -An -tx1 | head -2</pre>
 
 <!-- ================= 9 ================= -->
 <h2 id="p9">9. Обслуживание: смена пароля, бэкап заголовка</h2>
-<pre><span class="c"># сменить пароль/PIM/ключ-файлы (можно заодно сменить KDF через --new-hash)</span>
-read -rsp 'Старый пароль: ' OLD; echo
-read -rsp 'Новый пароль: ' NEW; echo
-printf '%s\n%s' "$OLD" "$NEW" | veracrypt -t --stdin --non-interactive -C "$DEV" \
-  --pim="$PIM" --new-pim="$PIM" --keyfiles="$K1,$K2" --new-keyfiles="$K1,$K2" \
-  --random-source=/dev/urandom
-unset OLD NEW
 
-<span class="c"># бэкап заголовка (спасает от порчи первых/последних секторов; хранить ВНЕ диска)</span>
-veracrypt -t --backup-headers "$DEV"        <span class="c"># интерактивно спросит путь к файлу</span>
+<h3>9.1. Смена пароля / PIM / ключ-файлов — только интерактивно</h3>
+<pre><span class="c"># VeraCrypt сам задаёт все вопросы по очереди; пароли на экран не выводятся</span>
+veracrypt -t -C "$DEV" --random-source=/dev/urandom</pre>
+<p>Порядок вопросов (проверено на 1.26.31, <code>tests/logs/</code>):</p>
+<table>
+<tr><th>№</th><th>Вопрос</th><th>Что вводить</th></tr>
+<tr><td>1</td><td><code>Enter password:</code></td><td>текущий пароль</td></tr>
+<tr><td>2</td><td><code>Enter current PIM:</code></td><td>текущий PIM (для схемы выше — 12)</td></tr>
+<tr><td>3</td><td><code>Enter keyfile [none]:</code>, затем <code>[finish]</code></td><td><b>только если том не открылся без ключ-файлов</b>: текущие ключ-файлы по одному, пустая строка — конец.
+Если ключ-файлы заданы в командной строке (<code>--keyfiles=F1,F2</code>) или том ими не защищён — этого вопроса нет</td></tr>
+<tr><td>4</td><td><code>Enter new password:</code> и <code>Re-enter password:</code></td><td>новый пароль, дважды</td></tr>
+<tr><td>5</td><td><code>Enter new PIM:</code></td><td>новый PIM</td></tr>
+<tr><td>6</td><td><code>Keep current keyfiles? (y=Yes/n=No) [Yes]:</code> — если у тома есть ключ-файлы;
+если их нет — сразу <code>Enter new keyfile [none]:</code></td><td>Enter = оставить текущие; <code>n</code> → новые ключ-файлы по одному (<code>Enter new keyfile [none]:</code>, затем <code>[finish]</code>), пустая строка — конец</td></tr>
+</table>
+<p>В конце печатается «Password, PIM and/or keyfile(s) successfully changed». Заодно сменить KDF можно опцией <code>--new-hash=…</code>
+(например, <code>--new-hash=SHA-512</code>; проверено). Осторожно: <code>--hash=…</code> при <code>-C</code> задаёт KDF, которым открывается <i>текущий</i> заголовок
+(на Argon2id-томе <code>-C --hash=SHA-512</code> завершилось «Incorrect PRF (hash)»), хотя справка говорит, что KDF меняется через <code>--hash</code>.</p>
+<div class="danger"><b>Не используйте команду из первой редакции:</b>
+<pre>printf '%s\n%s' "$OLD" "$NEW" | veracrypt -t --stdin --non-interactive -C "$DEV" ... --new-keyfiles="$K1,$K2"</pre>
+<code>--stdin</code> читает только <b>первую</b> строку стандартного ввода — один пароль; «новый пароль» из второй строки теряется.
+VeraCrypt 1.26.31 при этом пишет об успехе, а на деле ставит <b>пустой пароль</b>: том открывается одними ключ-файлами
+(<code>-p ""</code>), а ни старый, ни «новый» пароль не подходят. Воспроизведено на контейнере: <code>tests/logs/</code>, проверки «9 BUG reproduced».
+Если вы уже меняли пароль этой командой — смените его заново интерактивно (команда выше) и проверьте, что том открывается нужным паролем.</div>
+<p>Что полезно знать:</p>
+<ul>
+<li>Меняется только заголовок (основной и резервный); мастер-ключ, которым зашифрованы данные, остаётся прежним (по документации VeraCrypt; в виртуальной машине не проверялось).</li>
+<li>Старые бэкапы заголовка по-прежнему открываются <i>старым</i> паролем: удалите их и сделайте новый бэкап (9.2).
+Если старый пароль мог утечь, а кто-то мог скопировать заголовок или образ диска, смены пароля мало — создайте новый том (новый мастер-ключ) и перенесите данные.</li>
+<li>Есть и неинтерактивный вариант (<code>--new-password=…</code>, <code>--new-pim=…</code>, <code>--new-keyfiles=…</code>), но новый пароль
+тогда виден в <code>ps</code> и истории оболочки; для постоянной практики не рекомендуется.</li>
+</ul>
 
-<span class="c"># восстановление из бэкапа</span>
-veracrypt -t --restore-headers "$DEV"</pre>
+<h3>9.2. Бэкап и восстановление заголовка</h3>
+<pre><span class="c"># бэкап заголовка (спасает от порчи первых 128 КиБ; хранить ВНЕ диска). Команда интерактивная: спросит пароль, PIM,
+# ключ-файлы (внешнего тома), «есть ли в томе скрытый том» (Enter = нет), подтверждение и имя файла бэкапа.
+# Без --random-source VeraCrypt потребует ввести не менее 320 случайных символов.</span>
+veracrypt -t --backup-headers --random-source=/dev/urandom "$DEV"
+
+<span class="c"># восстановление: 1) из копии внутри тома (в последних 128 КиБ) или 2) из внешнего файла</span>
+veracrypt -t --restore-headers "$DEV"
+
+<span class="c"># если основной заголовок испорчен, том можно открыть по встроенной копии:</span>
+veracrypt -t -m headerbak --mount "$DEV" ...</pre>
+<p class="dim">Проверено на 1.26.31 (первые 128 КиБ устройства обнулены <code>dd</code>): обычное монтирование завершается ошибкой, монтирование с
+<code>-m headerbak</code> работает, <code>--restore-headers</code> (оба варианта) возвращает том в рабочее состояние. Восстановление
+возвращает и тот пароль, который был при создании бэкапа.</p>
 
 <!-- ================= 10 ================= -->
 <h2 id="p10">10. Памятка по безопасному использованию</h2>
