@@ -453,7 +453,10 @@ veracrypt -t -u "$DEV"                   <span class="c"># или: veracrypt -t 
 по <b>точке монтирования</b> (<code>-u /mnt/vault</code>).</div>
 
 <h3>6.2. Повседневное использование</h3>
-<pre><span class="c"># монтирование одним вызовом (ФС определится автоматически или указать --filesystem=ext4)</span>
+<pre><span class="c"># монтирование одним вызовом (ФС определится автоматически или указать --filesystem=ext4)
+# точка монтирования должна уже существовать: иначе "mount point does not exist"
+# (с 1.26.31 VeraCrypt создаёт каталоги только для имён по умолчанию /media/veracryptN)</span>
+mkdir -p /mnt/vault
 read -rsp 'Пароль: ' PASS; echo
 printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
   --mount "$DEV" /mnt/vault --filesystem=ext4 --pim="$PIM" --keyfiles="$K1,$K2"
@@ -473,6 +476,7 @@ set -euo pipefail
 DEV=/dev/sdX; MNT=/mnt/vault; PIM=31
 KF=/mnt/usb/keyfile_a.dat,/root/.local/share/keys/keyfile_b.dat
 read -rsp 'Пароль: ' PASS; echo
+sudo mkdir -p "$MNT"
 printf '%s' "$PASS" | sudo veracrypt -t --stdin --non-interactive \
   --mount "$DEV" "$MNT" --filesystem=ext4 --pim "$PIM" --keyfiles "$KF"
 unset PASS; echo "смонтировано в $MNT"</pre>
