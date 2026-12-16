@@ -33,12 +33,19 @@ def shot(name):
     return im
 def text_pixels(im):
     px = im.convert('L').getdata(); return sum(1 for v in px if v > 120)
+def menu_drawn(im):
+    # UEFI: GRUB draws a bordered box (a long bright horizontal line); OVMF's own screens have none.
+    # BIOS: isolinux has no frame, bright text pixels are enough (the PXE/SeaBIOS screens are plain text).
+    if mode == 'uefi':
+        w, h = im.size; g = im.convert('L').tobytes()
+        return any(sum(1 for v in g[y * w:(y + 1) * w] if v > 120) > 600 for y in range(60, h - 60))
+    return text_pixels(im) > 400
 # wait for the menu to be drawn; press the arrow keys IMMEDIATELY (the countdown is only 3 s; any key stops it)
 t0 = time.time(); menu = None
 while time.time() - t0 < 60:
     time.sleep(0.2)
     im = shot('probe')
-    if text_pixels(im) > 400:
+    if menu_drawn(im):
         menu = im; break
 g.check('menu-visible-on-screen', menu is not None)
 for _ in range(entry - 1):
