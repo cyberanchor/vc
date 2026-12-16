@@ -28,6 +28,7 @@ class Guest:
 
     def summary(self):
         w = max([len(n) for n, _ in self.results] + [10])
+        if self.log.closed: self.log = open(self.logpath, 'a')
         txt = '\n'.join('%-*s %s' % (w, n, 'PASS' if ok else 'FAIL') for n, ok in self.results)
         self.log.write('\n#### SUMMARY\n' + txt + '\n'); self.log.flush()
         print(txt)
