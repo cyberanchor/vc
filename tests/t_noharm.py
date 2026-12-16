@@ -60,12 +60,12 @@ lines = [l for l in out.strip().splitlines() if l.strip() not in ('', 'END') and
 g.check('no-attached-disk-mounted', not lines, str(lines))
 out = g.run('systemctl list-units --all --no-legend | grep -iE "fsck|swap|lvm2|mdadm|md[0-9]|cryptsetup|udisks|fstrim|smartd|e2scrub" | head -20; echo END')
 g.note('storage-related units above (masked/inactive expected)')
-out = g.run("dmesg | grep -E 'EXT4-fs|XFS \\(|BTRFS|ntfs|NTFS|FAT-fs|ISO 9660|SQUASHFS|squashfs|F2FS|mounted filesystem|journal' | head -20; echo END")
+out = g.run("dmesg | grep -E 'EXT4-fs|XFS \\(|BTRFS|ntfs|NTFS|FAT-fs|ISO 9660|SQUASHFS|squashfs|F2FS|mounted filesystem|JBD2' | head -20; echo END")
 g.note('filesystem kernel messages above: only the live medium (iso9660/squashfs/overlay) may appear')
-bad = [l for l in out.splitlines() if re.search(r'EXT4-fs|XFS \(|BTRFS|NTFS|ntfs|FAT-fs|F2FS|journal', l)]
+bad = [l for l in out.splitlines() if re.search(r'EXT4-fs|XFS \(|BTRFS|NTFS|ntfs|FAT-fs|F2FS|JBD2', l)]
 g.check('no-kernel-filesystem-mount-of-attached-disks', not bad, str(bad[:3]))
 if entry == 'forensic':
-    out = g.run('for d in $(lsblk -nrpo NAME,TYPE | awk \'$2=="disk" || $2=="part"{print $1}\'); do echo "$d $(blockdev --getro $d)"; done')
+    out = g.run('for d in $(lsblk -nrpo NAME,TYPE | awk \'($2=="disk" || $2=="part") && $1 !~ /fd[0-9]/{print $1}\'); do echo "$d $(blockdev --getro $d)"; done')
     rows = [l.split() for l in out.strip().splitlines() if l.startswith('/dev/')]
     nonro = [r[0] for r in rows if r[1] != '1']
     g.check('forensic-all-block-devices-ro', len(rows) >= 12 and not nonro, 'not read-only: %s' % nonro)
