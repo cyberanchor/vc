@@ -616,7 +616,7 @@ DEV=/dev/sdX
 <span class="c"># 1) подготовка: старые данные вон, включая скрытые блоки NAND (раздел 3)</span>
 umount ${DEV}* 2&gt;/dev/null || true
 wipefs -a $DEV
-hdparm --user-master u --security-set-pass NULL $DEV
+hdparm --user-master u --security-set-pass NULL $DEV         <span class="c"># только SATA; для NVMe — раздел 3a (nvme sanitize / format)</span>
 hdparm --user-master u --security-erase-enhanced NULL $DEV   <span class="c"># если frozen — suspend/resume или hotplug</span>
 
 <span class="c"># 2) ключ-файл (хранить ВНЕ диска!)</span>
@@ -631,15 +631,21 @@ printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
   --filesystem=none --random-source=/dev/urandom
 unset PASS
 
-<span class="c"># 4) один раз: создать ext4 внутри тома</span>
+<span class="c"># 4) один раз: создать ext4 внутри тома
+#    (пароль вводим заново: после unset PASS в шаге 3 переменная пуста, и с "$PASS" том не открылся бы)</span>
+read -rsp 'Пароль: ' PASS; echo
 printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
   --mount $DEV --filesystem=none --pim=12 --keyfiles=/mnt/usb/keyfile.dat
+unset PASS
 mkfs.ext4 -m 0 -L vault /dev/mapper/veracrypt1
 veracrypt -t -u $DEV
 
-<span class="c"># 5) повседневное использование</span>
+<span class="c"># 5) повседневное использование (точка монтирования должна существовать)</span>
+mkdir -p /mnt/vault
+read -rsp 'Пароль: ' PASS; echo
 printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
   --mount $DEV /mnt/vault --filesystem=ext4 --pim=12 --keyfiles=/mnt/usb/keyfile.dat
+unset PASS
 <span class="c"># ... работа с /mnt/vault ...</span>
 umount /mnt/vault &amp;&amp; veracrypt -t -u $DEV
 
