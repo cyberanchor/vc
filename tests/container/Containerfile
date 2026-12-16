@@ -1,0 +1,6 @@
+# Test container: QEMU (KVM) + OVMF + pexpect. Only the host's /dev/kvm is needed.
+FROM docker.io/library/debian:trixie
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      qemu-system-x86 qemu-utils seabios ovmf python3 python3-pexpect xorriso squashfs-tools \
+      e2fsprogs ntfs-3g dosfstools parted gdisk mtools util-linux openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*

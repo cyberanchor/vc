@@ -1,0 +1,11 @@
+out/
+*.iso
+*.deb
+live-build/config/packages.chroot/*.deb
+live-build/chroot/
+live-build/binary/
+live-build/cache/
+live-build/.build/
+live-build/build.log
+*.img
+__pycache__/

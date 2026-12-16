@@ -1,0 +1,6 @@
+# Build container for the live ISO (run privileged).
+FROM docker.io/library/debian:trixie
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      live-build debootstrap xorriso squashfs-tools mtools dosfstools ca-certificates gnupg curl \
+      cpio xz-utils dpkg-dev apt-utils \
+    && rm -rf /var/lib/apt/lists/*
