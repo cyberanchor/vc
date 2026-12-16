@@ -6,14 +6,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib
 import vct, qlib
 from PIL import Image
 mode, log, shots = sys.argv[1:4]
+entry = int(sys.argv[4]) if len(sys.argv) > 4 else 3      # which menu entry to select with the keyboard (1-3)
+tag = '%s-entry%d' % (mode, entry)
 W = '/w'; os.makedirs(shots, exist_ok=True)
-D = W + '/menudisk.img'; os.system('rm -f %s; truncate -s 64M %s' % (D, D))
+D = W + '/menudisk-%s.img' % tag; os.system('rm -f %s; truncate -s 64M %s' % (D, D))
 # --- static check of the shipped configs (unmodified ISO files) ---
 ge = qlib.grub_entries(open(W + '/grub.cfg').read())
 ie = qlib.isolinux_entries(open(W + '/live.cfg').read())
-mon = W + '/mon-menu.sock'
+mon = W + '/mon-menu-%s.sock' % tag
 a = qlib.base(mon=mon)
-a += qlib.uefi(W + '/vars-menu.fd') if mode == 'uefi' else []
+a += qlib.uefi(W + '/vars-menu-%s.fd' % tag) if mode == 'uefi' else []
 a += qlib.live_cdrom(W + '/test.iso') + qlib.virtio(D, 'd0', 'MENUDISK01')
 g = vct.Guest(a, log)
 g.check('grub.cfg-has-exactly-3-entries', len(ge) == 3, str([t for t, _ in ge]))
@@ -25,7 +27,7 @@ g.check('all-entries-name-the-live-medium', all('live-media=/dev/disk/by-label/V
 g.check('timeouts-about-3s', 'set timeout=3' in open(W + '/grub.cfg').read() and re.search(r'^timeout 30', open(W + '/isolinux.cfg').read(), re.M) is not None)
 g.check('quiet-low-loglevel-no-splash', all(' quiet' in (x[2] or '') and 'loglevel=3' in (x[2] or '') and 'splash' not in (x[2] or '') for x in ie))
 def shot(name):
-    p = '%s/%s-%s.ppm' % (shots, mode, name)
+    p = '%s/%s-%s.ppm' % (shots, tag, name)
     g.monitor('screendump ' + p); time.sleep(1)
     im = Image.open(p); im.save(p[:-4] + '.png'); os.remove(p)
     return im
@@ -40,12 +42,20 @@ while time.time() - t0 < 60:
         menu = im; break
 g.check('menu-visible-on-screen', menu is not None)
 if menu: shot('menu')
-g.monitor('sendkey down'); time.sleep(0.3); g.monitor('sendkey down'); time.sleep(0.3)
-im = shot('selected3')
+for _ in range(entry - 1):
+    g.monitor('sendkey down'); time.sleep(0.3)
+im = shot('selected%d' % entry)
 g.monitor('sendkey ret')
 g.wait_shell(900)
 out = g.run('cat /proc/cmdline')
-g.check('keyboard-selection-booted-entry-3-forensic', 'vcforensic' in out, out.strip()[-120:])
-out = g.run('blockdev --getro /dev/disk/by-id/virtio-MENUDISK01; udevadm info /dev/disk/by-id/virtio-MENUDISK01 | grep -c vcforensic')
-g.check('forensic-entry-sets-ro-on-attached-disk', out.strip().splitlines()[0].strip() == '1', out.strip()[:100])
+if entry == 3:
+    g.check('keyboard-selection-booted-entry-3-forensic', 'vcforensic' in out, out.strip()[-120:])
+    out = g.run('blockdev --getro /dev/disk/by-id/virtio-MENUDISK01')
+    g.check('forensic-entry-sets-ro-on-attached-disk', out.strip().splitlines()[0].strip() == '1', out.strip()[:100])
+elif entry == 2:
+    g.check('keyboard-selection-booted-entry-2-toram', ' toram' in out and 'vcforensic' not in out, out.strip()[-120:])
+    out = g.run('findmnt -no FSTYPE,SOURCE /run/live/medium; ls /run/live/medium/live | head -3; blockdev --getro /dev/disk/by-id/virtio-MENUDISK01')
+    g.check('toram-medium-copied-to-ram', 'tmpfs' in out and 'filesystem.squashfs' in out and out.strip().splitlines()[-1].strip() == '0', out.strip()[:200])
+else:
+    g.check('keyboard-selection-booted-entry-1-default', 'vcforensic' not in out and ' toram' not in out, out.strip()[-120:])
 g.close(); sys.exit(0 if g.summary() else 1)

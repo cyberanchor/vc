@@ -28,8 +28,10 @@ run 01-boot-bios-cd t_boot.py bios-cd /logs/01-boot-bios-cd.log
 run 01-boot-bios-usb t_boot.py bios-usb /logs/01-boot-bios-usb.log
 run 01-boot-uefi t_boot.py uefi /logs/01-boot-uefi.log
 run 01-boot-uefi-secureboot t_boot.py uefi-sb /logs/01-boot-uefi-secureboot.log
-run 01-menu-bios t_menu.py bios-cd /logs/01-menu-bios.log /logs/screenshots
-run 01-menu-uefi t_menu.py uefi /logs/01-menu-uefi.log /logs/screenshots
+run 01-menu-bios-entry3 t_menu.py bios-cd /logs/01-menu-bios-entry3.log /logs/screenshots 3
+run 01-menu-uefi-entry3 t_menu.py uefi /logs/01-menu-uefi-entry3.log /logs/screenshots 3
+run 01-menu-bios-entry2 t_menu.py bios-cd /logs/01-menu-bios-entry2.log /logs/screenshots 2
+run 01-menu-uefi-entry2 t_menu.py uefi /logs/01-menu-uefi-entry2.log /logs/screenshots 2
 run 02-tools t_tools.py /logs/02-tools.log
 run 03-prep-disks mkdisks.py /logs/03-prep-disks.log
 run 03-noharm-default t_noharm.py default /logs/03-noharm-default.log
