@@ -69,13 +69,13 @@ if entry == 'forensic':
     rows = [l.split() for l in out.strip().splitlines() if l.startswith('/dev/')]
     nonro = [r[0] for r in rows if r[1] != '1']
     g.check('forensic-all-block-devices-ro', len(rows) >= 12 and not nonro, 'not read-only: %s' % nonro)
-    out, rc = g.rc('d=$(lsblk -dno NAME,SERIAL | awk \'$2=="ROSCRATCH2"{print $1}\'); dd if=/dev/zero of=/dev/$d bs=512 count=1 oflag=direct 2>&1')
+    out, rc = g.rc('d=$(lsblk -dno NAME,SERIAL | awk \'$2=="ROSCRATCH2"{print $1}\'); dd if=/dev/urandom of=/dev/$d bs=512 count=1 oflag=direct 2>&1')
     g.check('forensic-write-fails', 'RC=0' not in out and re.search(r'Operation not permitted|Read-only|Permission', out) is not None, out.strip()[:200])
     out = g.run('disk-rw; disk-rw /dev/disk/by-id/virtio-RWSCRATCH1; disk-rw')
-    out2, rc = g.rc('d=$(lsblk -dno NAME,SERIAL | awk \'$2=="RWSCRATCH1"{print $1}\'); dd if=/dev/zero of=/dev/$d bs=512 seek=10 count=1 oflag=direct,sync 2>&1; echo $d')
+    out2, rc = g.rc('d=$(lsblk -dno NAME,SERIAL | awk \'$2=="RWSCRATCH1"{print $1}\'); dd if=/dev/urandom of=/dev/$d bs=512 seek=10 count=1 oflag=direct,sync 2>&1; echo $d')
     g.check('disk-rw-allows-write-on-one-disk', 'RC=0' in out2, out2.strip()[:200])
-    out3, rc3 = g.rc('d=$(lsblk -dno NAME,SERIAL | awk \'$2=="ROSCRATCH2"{print $1}\'); dd if=/dev/zero of=/dev/$d bs=512 seek=10 count=1 oflag=direct,sync 2>&1; blockdev --getro /dev/$d')
-    g.check('disk-rw-others-stay-ro', 'RC=0' not in out3, out3.strip()[:200])
+    out3, rc3 = g.rc('d=$(lsblk -dno NAME,SERIAL | awk \'$2=="ROSCRATCH2"{print $1}\'); dd if=/dev/urandom of=/dev/$d bs=512 seek=10 count=1 oflag=direct,sync; echo "DDRC=$?"; blockdev --getro /dev/$d')
+    g.check('disk-rw-others-stay-ro', 'DDRC=0' not in out3 and 'DDRC=' in out3, out3.strip()[:200])
     out = g.run('vcnvme erase $(lsblk -dno NAME,SERIAL | awk \'$2=="ROSCRATCH2"{print $1}\'); echo rc=$?')
     g.check('vcnvme-refuses-readonly-disk', 'read-only' in out and 'disk-rw' in out and 'rc=1' in out, out.strip()[:250])
 g.close()
