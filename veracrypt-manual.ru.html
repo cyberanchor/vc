@@ -212,7 +212,8 @@ umount /dev/sdX* 2>/dev/null || true
 wipefs -a /dev/sdX                   <span class="c"># удалить сигнатуры ФС/таблиц разделов</span></pre>
 
 <h3>3.4. ATA Secure Erase (Enhanced)</h3>
-<pre><span class="c"># временный пароль безопасности (можно "NULL" или свой), затем стереть:</span>
+<pre><span class="c"># временный пароль безопасности, затем стереть. Строку NULL hdparm воспринимает как ПУСТОЙ пароль
+# (проверено: hdparm печатает security_password: ""), годится и свой пароль — тогда подставьте его в обе команды:</span>
 hdparm --user-master u --security-set-pass NULL /dev/sdX
 hdparm --user-master u --security-erase-enhanced NULL /dev/sdX     <span class="c"># если enhanced не поддержан:</span>
 <span class="c"># hdparm --user-master u --security-erase NULL /dev/sdX</span>
@@ -220,6 +221,10 @@ hdparm --user-master u --security-erase-enhanced NULL /dev/sdX     <span class="
 <span class="c"># контроль: после стирания диск читается как нули, security = "not enabled"</span>
 hdparm -I /dev/sdX | grep -iE "security|erase"
 dd if=/dev/sdX bs=1M count=1 status=none | od -An -tx1 | head -2   <span class="c"># должны быть нули</span></pre>
+<div class="warn"><b>Если стирание прервалось</b> и диск остался с установленным паролем безопасности (в
+<code>hdparm -I</code> «Security: enabled/locked»), снимите пароль тем же паролем:
+<code>hdparm --user-master u --security-disable NULL /dev/sdX</code> (при блокировке сначала
+<code>--security-unlock NULL</code>). Эти команды в виртуальной машине не проверялись (нет ATA Security).</div>
 <div class="warn"><b>Если <code>frozen</code>:</b> BIOS/UEFI заморозил диск. Варианты: (а) на ноутбуке —
 <code>systemctl suspend</code> и выйти из сна, затем повторить; (б) горячее переподключение SATA-кабеля;
 (в) сменить режим SATA в BIOS. <b>Если диск в USB-боксе:</b> большинство мостов JMicron/ASMedia режут
