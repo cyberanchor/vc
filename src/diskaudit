@@ -8,14 +8,14 @@
 #   -o DIR parent directory for the report folder (default: /tmp)
 #
 # Safety: every external command goes through run_ro(), which only accepts
-# commands from a fixed allow-list; nvme and smartctl sub-commands/options are
-# restricted as well. It never starts self-tests, sanitize, format, set-feature,
-# firmware or host-initiated telemetry, and never writes to the disk.
+# commands from a fixed allow-list with read-only arguments (see guard()).
+# It never starts self-tests, sanitize, format, set-feature, firmware or
+# host-initiated telemetry, and never writes to the disk.
 set -uo pipefail
 VERSION=1.0.0
 
 die() { printf 'diskaudit: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set /{/^set /!p}' "$0" | sed 's/^# \{0,1\}//'; }
 
 OUTROOT=/tmp
 DISK=
@@ -38,21 +38,44 @@ name=${dev#/dev/}
 [ "$(lsblk -dno TYPE "$dev" 2>/dev/null)" = disk ] || die "$DISK is not a whole disk"
 
 # ---- the read-only guard -------------------------------------------------
-ALLOWED=" lsblk blkid sfdisk fdisk sgdisk smartctl nvme hdparm sg_inq sg_vpd sg_readcap sg_modes lspci lsusb mmc readlink cat udevadm blockdev date uname "
+# Every external command goes through run_ro() -> guard(): a command is only run when it is on
+# this allow-list WITH read-only arguments. Anything else is refused and logged in refused.txt.
 nvme_ok() {   # read-only nvme sub-commands only
 	case $1 in
 		list|list-ns|id-ctrl|id-ns|smart-log|error-log|fw-log|get-feature|sanitize-log|self-test-log|effects-log|get-log|ns-descs|id-uuid|show-regs) return 0 ;;
 		*) return 1 ;;
 	esac
 }
+smartctl_ok() {   # information options only: never -t/--test, -s/--smart, -S, -o, -X/--abort, --set, ...
+	local a
+	for a; do
+		case $a in
+			-x|-a|-i|-H|-c|-A|-l|-d|--scan|--info|--all|--xall|--health|--capabilities|--attributes|--log|--device) ;;
+			-*) return 1 ;;
+		esac
+	done
+	return 0
+}
+blockdev_ok() { local a; for a; do case $a in --getro|--getsize64|--getss|--getpbsz|/dev/*) ;; *) return 1 ;; esac; done; }
+guard() {   # guard CMD ARGS...  -> 0 when allowed
+	local cmd=$1; shift
+	case $cmd in
+		lsblk|lspci|lsusb|readlink|cat|date|uname|sg_inq|sg_vpd|sg_readcap) return 0 ;;
+		blkid)    [ "${1:-}" = -p ] ;;
+		sfdisk)   [ "${1:-}" = -d ] ;;
+		fdisk)    [ "${1:-}" = -l ] ;;
+		hdparm)   [ "${1:-}" = -I ] ;;
+		udevadm)  [ "${1:-}" = info ] ;;
+		blockdev) blockdev_ok "$@" ;;
+		mmc)      [ "${1:-}" = extcsd ] && [ "${2:-}" = read ] ;;
+		nvme)     nvme_ok "${1:-}" ;;
+		smartctl) smartctl_ok "$@" ;;
+		*)        return 1 ;;
+	esac
+}
 run_ro() {   # run_ro OUTFILE CMD ARGS...   (stdout+stderr go to OUTFILE)
 	local out=$1 cmd=$2; shift 2
-	case $ALLOWED in *" $cmd "*) ;; *) echo "refused: $cmd" >>"$REPORT/refused.txt"; return 99 ;; esac
-	if [ "$cmd" = nvme ] && ! nvme_ok "${1:-}"; then echo "refused: nvme $*" >>"$REPORT/refused.txt"; return 99; fi
-	if [ "$cmd" = smartctl ]; then
-		local a
-		for a; do case $a in -t|--test|-X|--abort|-S|--saveauto|-o|--offlineauto|-s|--smart=on|--smart=off|-s*|-T|-l\ selftest,*) echo "refused: smartctl $*" >>"$REPORT/refused.txt"; return 99 ;; esac; done
-	fi
+	if ! guard "$cmd" "$@"; then echo "refused: $cmd $*" >>"$REPORT/refused.txt"; return 99; fi
 	{ printf '$ %s %s\n' "$cmd" "$*"; "$cmd" "$@" 2>&1; printf '[exit %s]\n' "$?"; } >"$out"
 }
 

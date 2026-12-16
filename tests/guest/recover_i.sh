@@ -15,6 +15,15 @@ for x in $s $n; do rm -rf /tmp/aud; diskaudit $x -o /tmp/aud > /tmp/aud.out 2>&1
 f=$(ls -d /tmp/aud/*nvme* 2>/dev/null | head -1); [ -n "$f" ] && grep -q '\[OK\]' $f/summary.txt && grep -q 'nvme-smart-log.txt' <(ls $f) && res diskaudit-nvme-summary-and-files PASS "$(grep -c '^\[' $f/summary.txt) verdict lines" || res diskaudit-nvme-summary-and-files FAIL
 f=$(ls -d /tmp/aud/*-"$(basename "$s")"-* 2>/dev/null | head -1); [ -n "$f" ] && [ -s "$f/hdparm-I.txt" ] && [ -s "$f/summary.txt" ] && res diskaudit-sata-summary-and-files PASS || res diskaudit-sata-summary-and-files FAIL
 grep -rEl 'refused' /tmp/aud/*/refused.txt 2>/dev/null && res diskaudit-guard-refused-nothing FAIL || res diskaudit-guard-refused-nothing PASS
-# the read-only guard of diskaudit really blocks write-capable commands
-bash -c 'ALLOWED=; source <(sed -n "/^nvme_ok()/,/^}/p" /usr/local/sbin/diskaudit); for c in format sanitize set-feature fw-download device-self-test telemetry-log; do nvme_ok $c && echo "ALLOWED $c"; done; echo guard-checked' | tee /tmp/guard.out
-grep -q ALLOWED /tmp/guard.out && res diskaudit-nvme-allowlist-blocks-writers FAIL "$(grep ALLOWED /tmp/guard.out | tr '\n' ' ')" || res diskaudit-nvme-allowlist-blocks-writers PASS
+# the read-only guard of diskaudit really blocks write-capable commands (unit test of guard() extracted from the installed script)
+bash -c 'source <(sed -n "/^nvme_ok()/,/^run_ro()/p" /usr/local/sbin/diskaudit | sed "\$d"); bad=0
+chk() { if guard "$@"; then echo "ALLOWED: $*"; bad=1; else echo "refused (good): $*"; fi; }
+chk nvme format /dev/nvme0n1; chk nvme sanitize /dev/nvme0; chk nvme set-feature /dev/nvme0 -f 6 -V 1; chk nvme fw-download /dev/nvme0 -f x
+chk nvme device-self-test /dev/nvme0 -s 1; chk nvme telemetry-log /dev/nvme0; chk nvme write /dev/nvme0n1; chk nvme ns-rescan /dev/nvme0
+chk smartctl -t short /dev/sda; chk smartctl --test=long /dev/sda; chk smartctl -s on /dev/sda; chk smartctl -X /dev/sda; chk smartctl -o on /dev/sda
+chk hdparm --security-erase p /dev/sda; chk hdparm -Y /dev/sda; chk sfdisk /dev/sda; chk blockdev --setrw /dev/sda; chk mmc writeprotect set /dev/mmcblk0
+chk dd if=/dev/zero of=/dev/sda; chk wipefs -a /dev/sda; chk sg_format --format /dev/sda; chk sg_sanitize --block /dev/sda; chk udevadm trigger
+for ok in "nvme smart-log /dev/nvme0" "nvme get-feature /dev/nvme0 -f 4 -H" "smartctl -x /dev/sda" "hdparm -I /dev/sda" "blkid -p /dev/sda" "sfdisk -d /dev/sda" "blockdev --getro /dev/sda" "mmc extcsd read /dev/mmcblk0"; do
+  guard $ok && echo "allowed (good): $ok" || { echo "WRONGLY REFUSED: $ok"; bad=1; }; done
+exit $bad' | tee /tmp/guard.out; guard_rc=${PIPESTATUS[0]}
+[ "$guard_rc" = 0 ] && res diskaudit-guard-blocks-writers-allows-readers PASS "$(grep -c 'refused (good)' /tmp/guard.out) writers refused, $(grep -c 'allowed (good)' /tmp/guard.out) readers allowed" || res diskaudit-guard-blocks-writers-allows-readers FAIL "$(grep -E 'ALLOWED|WRONGLY' /tmp/guard.out | tr '\n' ' ')"
