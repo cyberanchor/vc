@@ -18,10 +18,10 @@ def find(name, text):
 tmpl = open(os.path.join(root, 'tests', 'CHANGES.tmpl.md'), encoding='utf-8').read()
 def sub_l(m):
     t = m.group(1)
-    return 'vm-run.log:%d' % find('vm-run.log', t)
+    return 'tests/logs/vm-run.log:%d' % find('vm-run.log', t)
 def sub_f(m):
     f, t = m.group(1), m.group(2)
-    return '%s:%d' % (f, find(f, t))
+    return 'tests/logs/%s:%d' % (f, find(f, t))
 out = re.sub(r'\{\{F:([^|}]+)\|([^}]*)\}\}', sub_f, tmpl)
 out = re.sub(r'\{\{L:([^}]*)\}\}', sub_l, out)
 open(os.path.join(root, 'CHANGES.md'), 'w', encoding='utf-8').write(out)
