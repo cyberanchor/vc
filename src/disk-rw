@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# disk-rw - lift (or restore) the block-level read-only flag of ONE disk.
+#
+# Usage: disk-rw /dev/X        make disk X and its partitions writable
+#        disk-rw --ro /dev/X   make it read-only again
+#        disk-rw               show the read-only flag of every disk
+#
+# In the "forensic" boot entry every disk is read-only (blockdev --setro, set by
+# a udev rule at boot). This command lifts it for exactly the one disk you name.
+# Whole disks only: give /dev/sdb, not /dev/sdb1.
+set -uo pipefail
+VERSION=1.0.0
+die() { printf 'disk-rw: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+
+show() {
+	local n
+	printf '%-14s %-4s %s\n' DEVICE RO SIZE
+	for n in $(lsblk -dnro NAME,TYPE | awk '$2=="disk"{print $1}'); do
+		case $n in loop*|zram*|ram*) continue ;; esac
+		printf '%-14s %-4s %s\n' "/dev/$n" "$(blockdev --getro "/dev/$n" 2>/dev/null)" "$(lsblk -dno SIZE "/dev/$n")"
+	done
+}
+
+mode=rw
+case ${1:-} in
+	-h|--help) usage; exit 0 ;;
+	--version) echo "disk-rw $VERSION"; exit 0 ;;
+	"") [ "$(id -u)" -eq 0 ] || die "root privileges required"; show; exit 0 ;;
+	--ro) mode=ro; shift ;;
+esac
+[ $# -eq 1 ] || { usage >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "root privileges required"
+dev=$(readlink -f -- "$1") || die "no such device: $1"
+[ -b "$dev" ] || die "$1 is not a block device"
+[ "$(lsblk -dno TYPE "$dev")" = disk ] || die "$1 is not a whole disk (give e.g. /dev/sdb, not /dev/sdb1)"
+flag=--setrw; [ "$mode" = ro ] && flag=--setro
+blockdev "$flag" "$dev" || die "blockdev $flag $dev failed"
+for p in $(lsblk -nro NAME "$dev" | tail -n +2); do
+	[ -b "/dev/$p" ] && blockdev "$flag" "/dev/$p" 2>/dev/null
+done
+printf '%s: read-only flag is now %s (disk and %s partitions)\n' "$dev" "$(blockdev --getro "$dev")" "$(( $(lsblk -nro NAME "$dev" | wc -l) - 1 ))"
+[ "$mode" = rw ] && echo "Only this disk is writable. Undo with: disk-rw --ro $dev"
+exit 0

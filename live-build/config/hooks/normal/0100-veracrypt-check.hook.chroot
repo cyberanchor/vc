@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fail the build unless the official VeraCrypt console 1.26.31 is installed and runs.
+set -e
+out=$(veracrypt --text --version 2>&1 || true)
+echo "veracrypt --text --version -> $out"
+case "$out" in *"VeraCrypt 1.26.31"*) ;; *) echo "ASSERT FAILED: VeraCrypt 1.26.31 not found" >&2; exit 1 ;; esac

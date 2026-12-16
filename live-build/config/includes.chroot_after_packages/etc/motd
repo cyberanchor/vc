@@ -1,0 +1,14 @@
+
+ VCNVME Live (Debian 13) - disk recovery / audit / secure erase / VeraCrypt
+ You are ROOT. No network. Nothing is mounted or changed unless you ask.
+
+   rescue-help        tools by category with examples
+   lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RO      list disks
+   diskaudit /dev/X   read-only health report    sdinfo     SD/eMMC CID/CSD
+   vcnvme             NVMe erase + VeraCrypt     disk-rw    unlock a disk
+                                                            (forensic mode)
+ Image first, recover from the image:  ddrescue -d /dev/X img.raw map.txt
+ Mount read-only: mount -o ro,noload /dev/X1 /mnt   (noload: ext4, no replay)
+
+ WARNING: erase is irreversible. Check model AND serial before erasing.
+

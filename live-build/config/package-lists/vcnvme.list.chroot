@@ -1,0 +1,84 @@
+# --- base system (no recommends: everything is explicit) ---
+live-boot
+live-boot-initramfs-tools
+linux-image-amd64
+systemd-sysv
+udev
+kmod
+kbd
+xz-utils
+zstd
+libfuse3-4
+fuse3
+pci.ids
+usb.ids
+# --- imaging / rescue ---
+gddrescue
+dc3dd
+dcfldd
+safecopy
+myrescue
+pv
+partclone
+fsarchiver
+ewf-tools
+# --- file / partition recovery ---
+testdisk
+foremost
+scalpel
+ext4magic
+extundelete
+gpart
+sleuthkit
+# --- audit / diagnostics ---
+smartmontools
+nvme-cli
+hdparm
+sdparm
+sg3-utils
+lsscsi
+mmc-utils
+f3
+ioping
+disktype
+dmidecode
+pciutils
+usbutils
+xxd
+hexedit
+util-linux
+e2fsprogs
+# --- erase ---
+nwipe
+# --- filesystems and containers ---
+ntfs-3g
+exfatprogs
+dosfstools
+mtools
+btrfs-progs
+xfsprogs
+f2fs-tools
+jfsutils
+hfsprogs
+hfsplus
+udftools
+apfsprogs
+libfsapfs-utils
+lvm2
+mdadm
+cryptsetup
+kpartx
+parted
+gdisk
+fdisk
+chntpw
+veracrypt-console
+# --- shell utilities ---
+mc
+ncdu
+rsync
+tmux
+less
+nano
+vim-tiny
+bash-completion

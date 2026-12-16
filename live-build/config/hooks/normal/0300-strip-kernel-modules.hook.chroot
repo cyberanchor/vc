@@ -1,0 +1,32 @@
+#!/bin/sh
+# Remove kernel modules that a disk-only console system never needs, then rebuild
+# module dependencies and the initramfs (xz).
+set -e
+ver=$(ls /lib/modules | head -n1)
+cfg=/boot/config-$ver
+echo "kernel: $ver"
+# The console must keep working without drivers/gpu: framebuffer drivers must be built in.
+echo "--- console-related kernel config:"
+grep -E '^CONFIG_(DRM|DRM_SIMPLEDRM|FB_EFI|FB_VESA|FB_SIMPLE|SYSFB_SIMPLEFB|FRAMEBUFFER_CONSOLE|VGA_CONSOLE|DRM_FBDEV_EMULATION|X86_SYSFB|FB)=' "$cfg" || true
+for opt in FRAMEBUFFER_CONSOLE VGA_CONSOLE; do
+	grep -q "^CONFIG_$opt=y" "$cfg" || { echo "ASSERT FAILED: CONFIG_$opt is not built in" >&2; exit 1; }
+done
+# at least one built-in graphics console path (efifb / simplefb / simpledrm)
+if ! grep -qE '^CONFIG_(FB_EFI|FB_SIMPLE|DRM_SIMPLEDRM)=y' "$cfg"; then
+	echo "ASSERT FAILED: no built-in EFI/simple framebuffer driver" >&2; exit 1
+fi
+m=/lib/modules/$ver/kernel
+du -sk "$m" | sed 's/^/modules before (KiB): /'
+for d in drivers/gpu sound drivers/media drivers/net net/wireless net/bluetooth drivers/bluetooth drivers/infiniband \
+         drivers/iio drivers/isdn drivers/nfc net/can drivers/net/can drivers/net/hamradio net/ax25 drivers/staging \
+         drivers/video/backlight drivers/leds drivers/hwmon/ drivers/watchdog; do
+	[ -d "$m/$d" ] && { rm -rf "$m/$d"; echo "removed $d"; }
+done
+du -sk "$m" | sed 's/^/modules after (KiB): /'
+depmod -a "$ver"
+echo "--- storage/input modules still present:"
+for mod in nvme ahci usb-storage uas sdhci-pci rtsx_pci_sdmmc rtsx_usb_sdmmc dm-crypt md-mod ext4 xfs btrfs ntfs3 exfat vmd thunderbolt hid-generic virtio_blk; do
+	f=$(find "$m" -name "$mod.ko*" | head -n1); echo "$mod: ${f:-MISSING (may be built in)}"
+done
+update-initramfs -u -k "$ver"
+ls -l /boot

@@ -1,0 +1,13 @@
+# Forensic boot entry (kernel parameter "vcforensic"): every disk and partition is
+# set read-only as soon as it appears. Loop, RAM and zram devices are left alone.
+# Also copied into the initramfs (see /etc/initramfs-tools/hooks/vcnvme).
+# disk-rw /dev/X lifts the flag for one disk. Only "add" events are handled, so
+# a later "change" event does not undo disk-rw.
+ACTION!="add", GOTO="vcnvme_end"
+SUBSYSTEM!="block", GOTO="vcnvme_end"
+ENV{DEVTYPE}!="disk|partition", GOTO="vcnvme_end"
+KERNEL=="loop*|ram*|zram*", GOTO="vcnvme_end"
+IMPORT{cmdline}="vcforensic"
+ENV{vcforensic}!="1", GOTO="vcnvme_end"
+RUN+="/usr/sbin/blockdev --setro $devnode"
+LABEL="vcnvme_end"

@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# diskaudit - STRICTLY READ-ONLY information collector for one disk
+# (NVMe, SATA, SAS, USB, SD/MMC). Writes a time-stamped folder with raw outputs
+# plus summary.txt containing health verdict lines.
+#
+# Usage: diskaudit DISK [-o DIR]
+#   DISK   nvme0n1, /dev/sda, mmcblk0, ... (a whole disk)
+#   -o DIR parent directory for the report folder (default: /tmp)
+#
+# Safety: every external command goes through run_ro(), which only accepts
+# commands from a fixed allow-list; nvme and smartctl sub-commands/options are
+# restricted as well. It never starts self-tests, sanitize, format, set-feature,
+# firmware or host-initiated telemetry, and never writes to the disk.
+set -uo pipefail
+VERSION=1.0.0
+
+die() { printf 'diskaudit: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+
+OUTROOT=/tmp
+DISK=
+while [ $# -gt 0 ]; do
+	case $1 in
+		-h|--help) usage; exit 0 ;;
+		--version) echo "diskaudit $VERSION"; exit 0 ;;
+		-o) [ $# -ge 2 ] || die "-o needs a directory"; OUTROOT=$2; shift 2 ;;
+		-*) die "unknown option: $1" ;;
+		*) [ -z "$DISK" ] || die "unexpected argument: $1"; DISK=$1; shift ;;
+	esac
+done
+[ -n "$DISK" ] || { usage >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "root privileges required"
+
+case $DISK in /*) dev=$DISK ;; *) dev=/dev/$DISK ;; esac
+dev=$(readlink -f -- "$dev") || die "no such device: $DISK"
+[ -b "$dev" ] || die "$DISK is not a block device"
+name=${dev#/dev/}
+[ "$(lsblk -dno TYPE "$dev" 2>/dev/null)" = disk ] || die "$DISK is not a whole disk"
+
+# ---- the read-only guard -------------------------------------------------
+ALLOWED=" lsblk blkid sfdisk fdisk sgdisk smartctl nvme hdparm sg_inq sg_vpd sg_readcap sg_modes lspci lsusb mmc readlink cat udevadm blockdev date uname "
+nvme_ok() {   # read-only nvme sub-commands only
+	case $1 in
+		list|list-ns|id-ctrl|id-ns|smart-log|error-log|fw-log|get-feature|sanitize-log|self-test-log|effects-log|get-log|ns-descs|id-uuid|show-regs) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+run_ro() {   # run_ro OUTFILE CMD ARGS...   (stdout+stderr go to OUTFILE)
+	local out=$1 cmd=$2; shift 2
+	case $ALLOWED in *" $cmd "*) ;; *) echo "refused: $cmd" >>"$REPORT/refused.txt"; return 99 ;; esac
+	if [ "$cmd" = nvme ] && ! nvme_ok "${1:-}"; then echo "refused: nvme $*" >>"$REPORT/refused.txt"; return 99; fi
+	if [ "$cmd" = smartctl ]; then
+		local a
+		for a; do case $a in -t|--test|-X|--abort|-S|--saveauto|-o|--offlineauto|-s|--smart=on|--smart=off|-s*|-T|-l\ selftest,*) echo "refused: smartctl $*" >>"$REPORT/refused.txt"; return 99 ;; esac; done
+	fi
+	{ printf '$ %s %s\n' "$cmd" "$*"; "$cmd" "$@" 2>&1; printf '[exit %s]\n' "$?"; } >"$out"
+}
+
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+REPORT=$OUTROOT/diskaudit-$name-$STAMP
+mkdir -p "$REPORT" || die "cannot create $REPORT"
+SUM=$REPORT/summary.txt
+verdict() { printf '[%s] %s\n' "$1" "$2" | tee -a "$SUM"; }   # OK | WARN | FAIL | INFO
+
+type=other
+case $name in nvme*) type=nvme ;; mmcblk*) type=mmc ;; esac
+tran=$(lsblk -dno TRAN "$dev" 2>/dev/null | tr -d ' ')
+[ "$type" = other ] && type=${tran:-scsi}
+
+{
+	echo "diskaudit $VERSION report"
+	echo "device: $dev   type: $type   time: $STAMP (UTC)"
+} >"$SUM"
+
+# ---- generic ---------------------------------------------------------------
+run_ro "$REPORT/lsblk.txt" lsblk -O "$dev"
+run_ro "$REPORT/lsblk-tree.txt" lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,UUID,MODEL,SERIAL,TRAN,RO,MOUNTPOINTS "$dev"
+run_ro "$REPORT/blkid-probe.txt" blkid -p "$dev"
+run_ro "$REPORT/blkid-probe-parts.txt" blkid -p -o udev "$dev"
+run_ro "$REPORT/partition-table-fdisk.txt" fdisk -l "$dev"
+run_ro "$REPORT/partition-table-sfdisk.txt" sfdisk -d "$dev"
+run_ro "$REPORT/udev.txt" udevadm info --query=all --name="$dev"
+run_ro "$REPORT/blockdev.txt" blockdev --getro --getsize64 --getss --getpbsz "$dev"
+if [ "$(blockdev --getro "$dev" 2>/dev/null)" = 1 ]; then verdict INFO "device is read-only at block level (forensic mode or write-protected)"; fi
+
+# bus path: sysfs -> PCI / USB addresses
+syspath=$(readlink -f "/sys/block/$name/device" 2>/dev/null || true)
+{ echo "sysfs: $syspath"; } >"$REPORT/bus-path.txt"
+pci=$(printf '%s\n' "$syspath" | grep -oE '[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]' | tail -n1)
+if [ -n "$pci" ]; then run_ro "$REPORT/lspci.txt" lspci -vv -s "$pci"; fi
+d=$syspath
+while [ -n "$d" ] && [ "$d" != / ]; do
+	if [ -r "$d/idVendor" ]; then
+		vp=$(cat "$d/idVendor"):$(cat "$d/idProduct")
+		run_ro "$REPORT/lsusb.txt" lsusb -v -d "$vp"
+		verdict INFO "USB device behind the disk: $vp (NVMe/SMART pass-through depends on the bridge)"
+		break
+	fi
+	d=$(dirname "$d")
+done
+
+# ---- SMART (read-only) ----------------------------------------------------
+smart_overall() {
+	grep -m1 -iE 'overall-health self-assessment test result|SMART Health Status' "$1" || true
+}
+if command -v smartctl >/dev/null; then
+	run_ro "$REPORT/smartctl-x.txt" smartctl -x "$dev"
+	run_ro "$REPORT/smartctl-scan.txt" smartctl --scan
+fi
+
+case $type in
+nvme)
+	ctrl=$dev
+	for c in /dev/nvme[0-9]*; do [ -c "$c" ] || continue; case $name in "${c#/dev/}"n*) ctrl=$c ;; esac; done
+	run_ro "$REPORT/nvme-id-ctrl.txt" nvme id-ctrl -H "$ctrl"
+	run_ro "$REPORT/nvme-id-ns.txt" nvme id-ns -H "$dev"
+	run_ro "$REPORT/nvme-list-ns.txt" nvme list-ns "$ctrl"
+	run_ro "$REPORT/nvme-smart-log.txt" nvme smart-log "$ctrl"
+	run_ro "$REPORT/nvme-error-log.txt" nvme error-log "$ctrl"
+	run_ro "$REPORT/nvme-fw-log.txt" nvme fw-log "$ctrl"
+	run_ro "$REPORT/nvme-sanitize-log.txt" nvme sanitize-log "$ctrl"
+	run_ro "$REPORT/nvme-self-test-log.txt" nvme self-test-log "$ctrl"
+	: >"$REPORT/nvme-get-feature.txt"
+	for fid in 0x01 0x02 0x04 0x05 0x06 0x07 0x08 0x09 0x0b 0x0c; do
+		run_ro "$REPORT/.f" nvme get-feature "$ctrl" -f "$fid" -H; cat "$REPORT/.f" >>"$REPORT/nvme-get-feature.txt"
+	done; rm -f "$REPORT/.f"
+	f=$REPORT/nvme-smart-log.txt
+	if grep -q 'critical_warning' "$f"; then
+		cw=$(awk -F: '/critical_warning/{gsub(/[ \t]/,"",$2); print $2; exit}' "$f")
+		[ "${cw:-0}" = 0 ] || [ "${cw:-0}" = 0x0 ] && verdict OK "NVMe critical_warning = 0" || verdict FAIL "NVMe critical_warning = $cw"
+		pu=$(awk -F: '/percentage_used/{gsub(/[ %\t]/,"",$2); print $2; exit}' "$f")
+		if [ -n "$pu" ]; then
+			if [ "$pu" -ge 100 ]; then verdict FAIL "wear: percentage_used = $pu %"
+			elif [ "$pu" -ge 80 ]; then verdict WARN "wear: percentage_used = $pu %"
+			else verdict OK "wear: percentage_used = $pu %"; fi
+		fi
+		me=$(awk -F: '/media_errors/{gsub(/[ ,\t]/,"",$2); print $2; exit}' "$f")
+		if [ -n "$me" ]; then [ "$me" = 0 ] && verdict OK "media_errors = 0" || verdict FAIL "media_errors = $me"; fi
+		sp=$(awk -F: '/available_spare[^_]/ && !/threshold/{gsub(/[ %\t]/,"",$2); print $2; exit}' "$f")
+		st=$(awk -F: '/available_spare_threshold/{gsub(/[ %\t]/,"",$2); print $2; exit}' "$f")
+		if [ -n "$sp" ] && [ -n "$st" ]; then
+			if [ "$sp" -le "$st" ]; then verdict FAIL "available_spare $sp % <= threshold $st %"; else verdict OK "available_spare $sp % (threshold $st %)"; fi
+		fi
+	else
+		verdict WARN "nvme smart-log could not be read"
+	fi ;;
+mmc)
+	: >"$REPORT/mmc-sysfs.txt"
+	for f in type name manfid oemid serial date hwrev fwrev cid csd scr ocr rel_sectors erase_size preferred_erase_size enhanced_area_offset; do
+		[ -r "/sys/block/$name/device/$f" ] && printf '%s: %s\n' "$f" "$(cat "/sys/block/$name/device/$f")" >>"$REPORT/mmc-sysfs.txt"
+	done
+	run_ro "$REPORT/mmc-extcsd.txt" mmc extcsd read "$dev"
+	verdict INFO "MMC/SD sysfs data saved (decode with: sdinfo $name)"
+	verdict INFO "MMC/SD cards have no SMART; a fake-capacity test needs f3 (f3probe --destructive erases the card)" ;;
+*)
+	run_ro "$REPORT/hdparm-I.txt" hdparm -I "$dev"
+	run_ro "$REPORT/sg_inq.txt" sg_inq "$dev"
+	run_ro "$REPORT/sg_vpd.txt" sg_vpd --all "$dev"
+	run_ro "$REPORT/sg_readcap.txt" sg_readcap -l "$dev"
+	;;
+esac
+
+# ---- SMART verdicts (ATA/SCSI/NVMe through smartctl) -----------------------
+sf=$REPORT/smartctl-x.txt
+if [ -r "$sf" ]; then
+	ov=$(smart_overall "$sf")
+	if [ -n "$ov" ]; then
+		case $ov in *PASSED*|*OK*) verdict OK "SMART overall health: ${ov##*: }" ;; *) verdict FAIL "SMART overall health: ${ov##*: }" ;; esac
+	else
+		verdict INFO "no SMART overall-health line (device or bridge without SMART)"
+	fi
+	attr() { awk -v id="$1" '$1==id {print $NF; exit}' "$sf"; }
+	for pair in "5:Reallocated_Sector_Ct" "197:Current_Pending_Sector" "198:Offline_Uncorrectable"; do
+		v=$(attr "${pair%%:*}")
+		if [ -n "$v" ]; then
+			case $v in *[!0-9]*) ;; *) [ "$v" -eq 0 ] && verdict OK "${pair#*:} = 0" || verdict WARN "${pair#*:} = $v (sectors are failing)" ;; esac
+		fi
+	done
+	v=$(attr 199); [ -n "$v" ] && case $v in *[!0-9]*) ;; *) [ "$v" -eq 0 ] && verdict OK "UDMA_CRC_Error_Count = 0" || verdict WARN "UDMA_CRC_Error_Count = $v (cable/bridge problem)" ;; esac
+	poh=$(attr 9); [ -n "$poh" ] && verdict INFO "Power_On_Hours = $poh"
+fi
+if [ -f "$REPORT/refused.txt" ]; then verdict WARN "some commands were refused by the read-only guard (see refused.txt)"; fi
+verdict INFO "report folder: $REPORT"
+exit 0

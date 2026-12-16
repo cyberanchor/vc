@@ -1,0 +1,18 @@
+label live-@FLAVOUR@
+	menu label ^VCNVME Live (default)
+	menu default
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@
+
+label live-@FLAVOUR@-toram
+	menu label VCNVME Live - load to ^RAM (toram)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ toram
+
+label live-@FLAVOUR@-forensic
+	menu label VCNVME Live - ^forensic: all disks read-only
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ vcforensic

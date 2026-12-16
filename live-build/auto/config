@@ -1,0 +1,29 @@
+#!/bin/sh
+# live-build configuration (called by `lb config`). See docs/BUILDING.md.
+set -e
+# Boot parameters (see docs/SAFETY.md):
+#  live-media=/dev/disk/by-label/VCNVME_LIVE + live-media-timeout=3600
+#      live-boot looks ONLY at that device; the timeout keeps its fall-back scan of
+#      every other block device (which mounts them and replays dirty journals) from starting.
+#  systemd.gpt_auto=0   no automatic mounting/swap of GPT partitions
+BOOTAPPEND="boot=live quiet loglevel=3 live-media=/dev/disk/by-label/VCNVME_LIVE live-media-timeout=3600 systemd.gpt_auto=0 vt.global_cursor_default=1"
+lb config noauto \
+  --distribution trixie \
+  --architectures amd64 \
+  --archive-areas "main contrib non-free" \
+  --parent-archive-areas "main contrib non-free" \
+  --security true --updates true \
+  --binary-images iso-hybrid \
+  --bootloaders "grub-efi,syslinux" \
+  --uefi-secure-boot enable \
+  --debian-installer none \
+  --firmware-chroot false --firmware-binary false \
+  --apt-indices false --apt-recommends false --apt-source-archives false \
+  --chroot-squashfs-compression-type xz \
+  --linux-flavours amd64 \
+  --iso-application "VCNVME Live" --iso-volume "VCNVME_LIVE" --iso-publisher "vcnvme-live" \
+  --image-name vcnvme-live \
+  --memtest none \
+  --bootappend-live "$BOOTAPPEND" \
+  --bootappend-live-failsafe "$BOOTAPPEND" \
+  "${@}"

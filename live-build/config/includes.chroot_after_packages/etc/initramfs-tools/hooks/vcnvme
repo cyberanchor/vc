@@ -1,0 +1,14 @@
+#!/bin/sh
+# initramfs hook: forensic read-only rule, no automatic RAID/LVM assembly in the initrd.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/sbin/blockdev
+mkdir -p "${DESTDIR}/etc/udev/rules.d" "${DESTDIR}/usr/lib/udev/rules.d" "${DESTDIR}/lib/udev/rules.d"
+cp /etc/udev/rules.d/00-vcnvme-forensic.rules "${DESTDIR}/etc/udev/rules.d/"
+# do-no-harm: mdadm incremental assembly and LVM event activation must not run in the initrd
+for d in usr/lib/udev/rules.d lib/udev/rules.d etc/udev/rules.d; do
+	rm -f "${DESTDIR}/$d"/64-md-raid-assembly.rules "${DESTDIR}/$d"/69-dm-lvm.rules "${DESTDIR}/$d"/*lvm*.rules 2>/dev/null
+done
+exit 0
