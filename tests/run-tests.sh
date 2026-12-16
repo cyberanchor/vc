@@ -2,7 +2,7 @@
 # Full test suite. usage: tests/run-tests.sh ISO [LOGDIR]   (needs podman or docker and /dev/kvm)
 # Everything runs inside the test container; raw logs go to LOGDIR (default ./out/test-logs).
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ISO=$(readlink -f "${1:?usage: run-tests.sh ISO [LOGDIR]}")
 LOGS=$(readlink -m "${2:-out/test-logs}")
 ENGINE=${ENGINE:-$(command -v podman >/dev/null && echo podman || echo docker)}
