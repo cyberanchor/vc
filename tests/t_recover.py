@@ -27,7 +27,7 @@ g.run("inj=$(lsblk -dno NAME,SERIAL | awk '$2==\"INJECT01\"{print $1}'); mkdir -
 for s in scen:
     g.note('=== scenario %s ===' % s)
     out = g.run('bash /root/t/recover_%s.sh 2>&1' % s, 1500)
-    for m in re.finditer(r'^RESULT (\S+) (PASS|FAIL|NOTTESTABLE)\s*(.*)$', out, re.M):
+    for m in re.finditer(r'^RESULT (\S+) (PASS|FAIL|NOTTESTABLE)[ \t]*([^\r\n]*)', out, re.M):
         g.check('%s:%s' % (s, m.group(1)), m.group(2) == 'PASS', m.group(3).strip()[:300])
     if not re.search(r'^RESULT ', out, re.M): g.check('%s:no-result-lines' % s, False)
 g.close()

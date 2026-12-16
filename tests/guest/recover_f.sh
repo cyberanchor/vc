@@ -12,7 +12,8 @@ fscase() {   # fscase NAME MKFS-CMD MOUNT-CMD FSCK-CMD
 	umount /mnt/f; eval "$mt" >>/tmp/fs.$n.log 2>&1       # remount: read back after a clean umount
 	h2=$(sha256sum < /mnt/f/p.jpg); t=$(cat /mnt/f/h.txt); umount /mnt/f
 	local frc=0; if [ -n "$fk" ]; then eval "$fk" >>/tmp/fs.$n.log 2>&1; frc=$?; fi
-	if [ "$h1" = "$h2" ] && [ "$t" = "hello-$n" ] && [ $frc -le 1 ]; then res fs-$n PASS "write/read ok, fsck rc=$frc"; else res fs-$n FAIL "hash $([ "$h1" = "$h2" ] && echo ok || echo BAD) fsck rc=$frc: $(tail -2 /tmp/fs.$n.log | tr '\n' ' ')"; fi
+	[ $frc -eq 0 ] || { echo "--- fsck of $n exited $frc, tail of its log:"; tail -12 /tmp/fs.$n.log; }
+	if [ "$h1" = "$h2" ] && [ "$t" = "hello-$n" ] && [ $frc -eq 0 ]; then res fs-$n PASS "write/read ok, fsck rc=$frc"; else res fs-$n FAIL "hash $([ "$h1" = "$h2" ] && echo ok || echo BAD) fsck rc=$frc: $(tail -2 /tmp/fs.$n.log | tr '\n' ' ')"; fi
 }
 fscase ext4 "mkfs.ext4 -q $d" "mount $d /mnt/f" "e2fsck -fn $d"
 fscase xfs "mkfs.xfs -q -f $d" "mount $d /mnt/f" "xfs_repair -n $d"
