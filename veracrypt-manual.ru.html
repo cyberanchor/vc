@@ -495,6 +495,21 @@ sudo umount "$MNT" 2&gt;/dev/null || true
 sudo veracrypt -t --non-interactive -u "$DEV"
 echo "том размонтирован"</pre>
 
+<h3>6.4. Файловая система при создании и опции монтирования (проверено на файловом контейнере, 1.26.31)</h3>
+<pre><span class="c"># ФС можно создать сразу при создании тома — вместо шага 2 из 6.1. Работают: ext2, ext3, ext4, FAT</span>
+printf '%s' "$PASS" | veracrypt -t --stdin --non-interactive \
+  --create /путь/к/vol.hc --size=64M --volume-type=normal --encryption=AES --hash=Argon2id --pim=12 \
+  --keyfiles= --filesystem=ext4 --random-source=/dev/urandom
+
+<span class="c"># только чтение: ФС монтируется как ro</span>
+veracrypt -t -m ro --mount /путь/к/vol.hc /mnt/vault --pim=12 -k ""
+<span class="c"># опции mount(8) для ФС внутри тома</span>
+veracrypt -t --mount /путь/к/vol.hc /mnt/vault --pim=12 -k "" --fs-options=noatime,nodev,nosuid</pre>
+<p class="dim">Проверено: после <code>-m ro</code> запись даёт «Read-only file system»; <code>--fs-options</code> попадает в <code>findmnt</code>
+(<code>rw,nosuid,nodev,noatime</code>). Для <code>--filesystem=exfat|ntfs|btrfs</code> VeraCrypt вызывает внешний <code>mkfs.*</code>; если его нет,
+создание тома завершается «mkfs.exfat not found in system directories» (в тестовом образе их не было). Значение <code>xfs</code> не принимается
+(«Unknown option: xfs»). <code>--filesystem=none</code> отключает создание и монтирование ФС.</p>
+
 <!-- ================= 7 ================= -->
 <h2 id="p7">7. TRIM: как проверить, что он не доходит до SSD</h2>
 <p>На Linux VeraCrypt (режим ядерной криптографии, он же умолчание) создаёт dm-crypt-устройство <b>без</b> опции
