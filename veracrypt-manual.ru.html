@@ -722,8 +722,9 @@ wipefs $DEV; blkid -p $DEV; fdisk -l $DEV; lsblk -f $DEV</pre>
 <p>Все проверки выполнены на полигоне: виртуальный SCSI-диск <code>scsi_debug</code> 2 ГиБ
 (<code>/dev/sdc</code>, с включённым UNMAP/TRIM — <code>modprobe scsi_debug dev_size_mb=2048 lbpu=1 lbprz=1</code>)
 и loop-устройство 1 ГиБ для теста скрытого тома. Использовался официальный консольный бинарник
-VeraCrypt 1.26.29 (тесты Т1–Т5 — результаты автора исходной версии мануала; Т3–Т5 повторены на 1.26.31 в QEMU,
-см. <code>tests/logs/</code> репозитория, Т1–Т2 не повторялись). Настоящий ATA SECURITY ERASE — аппаратная команда контроллера; в песочнице его
+VeraCrypt 1.26.29 (тесты Т1–Т5 — результаты автора исходной версии мануала; Т3–Т5 частично повторены на 1.26.31 в QEMU
+(Т3: <code>wipefs</code>/<code>blkid</code>/<code>fdisk</code> и χ² первого МиБ; Т4: <code>fstrim</code> и <code>dmsetup table</code> без ручного <code>allow_discards</code>; Т5: пароли внешнего и
+скрытого тома, защита), см. <code>tests/logs/</code> репозитория; Т1–Т2 не повторялись). Настоящий ATA SECURITY ERASE — аппаратная команда контроллера; в песочнице его
 эффект эмулировался детерминированным обнулением всех LBA (<code>blkdiscard --zeroout</code>).</p>
 
 <h3>Т1. TRIM стирает «удалённые остатки»</h3>
