@@ -66,6 +66,7 @@ hr{border:0;border-top:1px solid var(--border);margin:2em 0}
 <a href="#p1">1. Бинарь для Arch: pacman / AppImage / сборка из исходников</a><br>
 <a href="#p2">2. SATA-SSD (пример ADATA SU650): спецификация и что нужно сделать на Linux</a><br>
 <a href="#p3">3. SATA: подготовка диска, Secure Erase и «ноль метаданных»</a><br>
+<a href="#p3n">3a. NVMe: стирание диска и подготовка (вместо hdparm)</a><br>
 <a href="#p4">4. Секреты: пароль + ключ-файлы (почему нет «5 паролей как в LUKS»)</a><br>
 <a href="#p5">5. Создание тома: AES + Argon2id (+BLAKE2b) на сыром устройстве</a><br>
 <a href="#p6">6. ext4 внутри тома и монтирование через консоль</a><br>
@@ -232,6 +233,71 @@ ATA Security-команды — подключите диск напрямую �
 <div class="note"><b>Зачем это перед VeraCrypt:</b> Secure Erase достаёт и старые копии страниц из резервной
 области NAND. Том VeraCrypt поверх «нулевого» диска с полным форматом даст в итоге идеально равномерный
 случайный шум по всей поверхности, без остатков прошлой жизни диска.</div>
+
+<!-- ================= 3a ================= -->
+<h2 id="p3n">3a. NVMe: стирание диска и подготовка (вместо разделов 2–3)</h2>
+<p>Для NVMe-SSD (<code>/dev/nvme0n1</code>) команды <code>hdparm --security-*</code> из раздела 3 <b>не подходят</b>: у NVMe свои
+команды стирания — <code>nvme sanitize</code> и <code>nvme format</code> (пакет <code>nvme-cli</code>). Остальные разделы (4–6, 8–11)
+применимы без изменений, если в них подставить <code>DEV=/dev/nvme0n1</code> (разделы NVMe называются <code>nvme0n1p1</code>, а не
+<code>sdX1</code>; в проверках используйте <code>ls "$DEV"*</code>). Все команды ниже — от root и <b>безвозвратно уничтожают данные</b>.</p>
+
+<h3>3a.1. Найти нужный диск (дважды, по серийному номеру)</h3>
+<pre>pacman -S --needed nvme-cli
+nvme list                                   <span class="c"># Node, SN, Model, размер</span>
+lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,MOUNTPOINTS
+findmnt -rno SOURCE / ; swapon --show       <span class="c"># системный диск и swap: их не трогать!</span>
+CTRL=/dev/nvme1          <span class="c"># контроллер (символьное устройство): sanitize, id-ctrl — подставьте свой номер</span>
+DEV=/dev/nvme1n1         <span class="c"># пространство имён (блочное устройство): format и VeraCrypt</span></pre>
+<p class="dim">Номера <code>nvmeX</code> могут меняться между загрузками: перед каждым сеансом сверяйте их через <code>nvme list</code>.</p>
+
+<h3>3a.2. Что умеет диск (проверять ДО стирания)</h3>
+<pre>nvme id-ctrl -H "$CTRL" | grep -A4 -iE '^sanicap|^fna'
+<span class="c">#  sanicap [0:0] Crypto Erase Sanitize Supported   → можно --sanact=4
+#          [1:1] Block Erase Sanitize Supported    → можно --sanact=2
+#          [2:2] Overwrite Sanitize Supported      → можно --sanact=3 (долго, изнашивает NAND)
+#  fna     [2:2] Crypto Erase Supported as part of Secure Erase → можно format --ses=2</span>
+nvme list-ns "$CTRL"                                <span class="c"># должен быть один namespace</span>
+nvme id-ns -H "$DEV" | grep -E 'LBA Format|in use'  <span class="c"># размеры сектора; "in use" = текущий</span>
+nvme id-ns -H "$DEV" | grep -A3 -i dlfeat           <span class="c"># что читается после стирания (нули или нет)</span>
+lsblk -D "$DEV"                                     <span class="c"># TRIM: DISC-MAX != 0B</span></pre>
+
+<h3>3a.3. Снять старые подписи</h3>
+<pre>umount "$DEV"* 2&gt;/dev/null || true
+wipefs -a "$DEV"p* 2&gt;/dev/null || true    <span class="c"># подписи разделов (если есть)</span>
+wipefs -a "$DEV"                          <span class="c"># таблица разделов и подписи всего диска</span></pre>
+
+<h3>3a.4. Аппаратное стирание (выберите ОДИН вариант)</h3>
+<p><b>A. Sanitize — лучший вариант.</b> Стирает весь контроллер, включая резервную область (overprovisioning) и кэши;
+если питание пропадёт, стирание продолжится после включения.</p>
+<pre>nvme sanitize "$CTRL" --sanact=2        <span class="c"># Block Erase: физически стирает блоки NAND (предпочтительно)</span>
+<span class="c"># или, если Block Erase не поддерживается:</span>
+nvme sanitize "$CTRL" --sanact=4        <span class="c"># Crypto Erase: меняет внутренний ключ диска</span>
+watch -n 2 "nvme sanitize-log $CTRL"    <span class="c"># ждать: SPROG 65535 и SSTAT «completed successfully»</span></pre>
+<p>Пока идёт sanitize, не выключайте и не усыпляйте машину; диск в это время отвечает с ошибками — это нормально.</p>
+<p><b>B. Если sanitize не поддерживается — <code>nvme format</code> с Secure Erase:</b></p>
+<pre>LBAF=$(nvme id-ns -H "$DEV" | sed -n 's/^LBA Format *\([0-9]*\).*in use.*/\1/p')   <span class="c"># текущий формат</span>
+echo "LBAF=$LBAF"                       <span class="c"># должно быть число (обычно 0)</span>
+nvme format "$DEV" --lbaf="$LBAF" --ses=1   <span class="c"># User Data Erase (10 секунд на Ctrl-C; --force убирает паузу)</span>
+<span class="c"># или (если fna [2:2] = 1):</span>
+nvme format "$DEV" --lbaf="$LBAF" --ses=2   <span class="c"># Cryptographic Erase</span></pre>
+<p><b>C. Диск не умеет ни A, ни B:</b> <code>blkdiscard -f "$DEV"</code>. Тогда весь объём перезапишет полный формат VeraCrypt (раздел 5.3).</p>
+<pre>nvme ns-rescan "$CTRL"
+dd if="$DEV" bs=1M count=8 status=none | od -An -tx1 -v | sort | uniq -c | sort -rn | head -3
+lsblk -f "$DEV"; ls "$DEV"*             <span class="c"># ни ФС, ни разделов nvmeXn1pY</span></pre>
+<p class="dim">После Block Erase или format обычно читаются нули (или FF — смотрите DLFEAT); после Crypto Erase могут читаться
+случайные байты — это тоже нормально.</p>
+
+<div class="warn"><b>NVMe через USB-адаптер</b> (диск виден как <code>/dev/sdX</code>): мосты USB↔NVMe (JMicron, Realtek,
+ASMedia) обычно <b>не пропускают</b> <code>nvme sanitize</code> и <code>nvme format</code>; к NVMe-диску не применимы и
+<code>hdparm --security-*</code>. Через такой адаптер надёжно проходит только TRIM (<code>blkdiscard</code>).
+Если диск новый и данных на нём не было — аппаратное стирание не нужно, достаточно полного формата VeraCrypt
+(раздел 5.3). Если данные были — подключите диск напрямую в слот M.2 (или в Thunderbolt-бокс, где он виден как
+<code>/dev/nvmeX</code>), выполните 3a.4, затем верните его в адаптер. Не меняйте LBA-формат после создания тома.</div>
+<div class="note"><b>Что проверено:</b> в QEMU с эмулированным NVMe (<code>tests/logs/</code>) прогнаны <code>nvme list</code>,
+<code>id-ctrl -H</code>, <code>id-ns -H</code>, извлечение <code>LBAF</code>, <code>nvme format --ses=1</code> (метка стёрта, читаются нули),
+<code>blkdiscard</code>. <code>nvme sanitize</code> эмулятор не поддерживает (<code>sanicap = 0</code>, команда отклоняется), поэтому
+sanitize и <code>sanitize-log</code> на реальном диске не проверялись; <code>--ses=2</code> эмулятор принимает, хотя
+<code>fna</code> объявляет Crypto Erase неподдерживаемым, — этот случай тоже не показателен.</div>
 
 <!-- ================= 4 ================= -->
 <h2 id="p4">4. Секреты: пароль + ключ-файлы</h2>
