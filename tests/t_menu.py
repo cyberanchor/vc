@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Boot menu: exactly three entries (config + screenshot), and a REAL selection of entry 3 with the keyboard.
+usage: t_menu.py MODE LOG SHOTDIR     MODE = bios-cd | uefi      (uses /w/test.iso: only console=ttyS0 appended)"""
+import sys, os, re, time, subprocess
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
+import vct, qlib
+from PIL import Image
+mode, log, shots = sys.argv[1:4]
+W = '/w'; os.makedirs(shots, exist_ok=True)
+D = W + '/menudisk.img'; os.system('rm -f %s; truncate -s 64M %s' % (D, D))
+# --- static check of the shipped configs (unmodified ISO files) ---
+ge = qlib.grub_entries(open(W + '/grub.cfg').read())
+ie = qlib.isolinux_entries(open(W + '/live.cfg').read())
+mon = W + '/mon-menu.sock'
+a = qlib.base(mon=mon)
+a += qlib.uefi(W + '/vars-menu.fd') if mode == 'uefi' else []
+a += qlib.live_cdrom(W + '/test.iso') + qlib.virtio(D, 'd0', 'MENUDISK01')
+g = vct.Guest(a, log)
+g.check('grub.cfg-has-exactly-3-entries', len(ge) == 3, str([t for t, _ in ge]))
+g.check('grub-entry-titles', [t for t, _ in ge] == ['VCNVME Live (default)', 'VCNVME Live - load to RAM (toram)', 'VCNVME Live - forensic: all disks read-only'])
+g.check('isolinux-live.cfg-has-exactly-3-entries', len(ie) == 3, str([x[1] for x in ie]))
+g.check('only-entry-3-is-forensic', ['vcforensic' in (x[2] or '') for x in ie] == [False, False, True] and ['vcforensic' in (t[1] or '') for t in ge] == [False, False, True])
+g.check('only-entry-2-is-toram', [' toram' in (x[2] or '') for x in ie] == [False, True, False])
+g.check('all-entries-restrict-live-media', all('live-media=/dev/disk/by-label/VCNVME_LIVE' in (x[2] or '') and 'live-media-timeout=3600' in (x[2] or '') for x in ie) and all('live-media-timeout=3600' in (t[1] or '') for t in ge))
+g.check('timeouts-about-3s', 'set timeout=3' in open(W + '/grub.cfg').read() and re.search(r'^timeout 30', open(W + '/isolinux.cfg').read(), re.M) is not None)
+g.check('quiet-low-loglevel-no-splash', all(' quiet' in (x[2] or '') and 'loglevel=3' in (x[2] or '') and 'splash' not in (x[2] or '') for x in ie))
+def shot(name):
+    p = '%s/%s-%s.ppm' % (shots, mode, name)
+    g.monitor('screendump ' + p); time.sleep(1)
+    im = Image.open(p); im.save(p[:-4] + '.png'); os.remove(p)
+    return im
+def text_pixels(im):
+    px = im.convert('L').getdata(); return sum(1 for v in px if v > 120)
+# wait for the menu to be drawn
+t0 = time.time(); menu = None
+while time.time() - t0 < 60:
+    time.sleep(0.4)
+    im = shot('probe')
+    if text_pixels(im) > 400:
+        menu = im; break
+g.check('menu-visible-on-screen', menu is not None)
+if menu: shot('menu')
+g.monitor('sendkey down'); time.sleep(0.3); g.monitor('sendkey down'); time.sleep(0.3)
+im = shot('selected3')
+g.monitor('sendkey ret')
+g.wait_shell(900)
+out = g.run('cat /proc/cmdline')
+g.check('keyboard-selection-booted-entry-3-forensic', 'vcforensic' in out, out.strip()[-120:])
+out = g.run('blockdev --getro /dev/disk/by-id/virtio-MENUDISK01; udevadm info /dev/disk/by-id/virtio-MENUDISK01 | grep -c vcforensic')
+g.check('forensic-entry-sets-ro-on-attached-disk', out.strip().splitlines()[0].strip() == '1', out.strip()[:100])
+g.close(); sys.exit(0 if g.summary() else 1)

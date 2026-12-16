@@ -6,7 +6,7 @@
 #   and internet access for the build. Nothing is installed on the host.
 #
 # Steps: build the live-build container image -> fetch + GPG-verify the VeraCrypt .deb
-# -> `lb build` in a privileged container -> out/vcnvme-live-VERSION-amd64.iso
+# -> `lb build` in a privileged container (downloads are cached in out/cache) -> out/vcnvme-live-VERSION-amd64.iso
 #    + .sha256 + .packages (package manifest).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -32,7 +32,7 @@ if [ -z "$ENGINE" ]; then
 fi
 IMG=${VCNVME_LB_IMAGE:-vcnvme-live-lb}
 WORK=$OUT/work
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$OUT/cache"
 echo "==> engine: $ENGINE, version $VERSION, output: $OUT"
 
 echo "==> building container image $IMG"
@@ -56,7 +56,7 @@ if [ "$FETCH" = 1 ]; then
 fi
 
 echo "==> lb config + lb build (privileged container; this takes a while)"
-"$ENGINE" run --rm --privileged -v "$WORK:/b:Z" -w /b "$IMG" bash -c 'set -e; lb clean --purge >/dev/null 2>&1 || true; lb config; lb build'
+"$ENGINE" run --rm --privileged -v "$WORK:/b:Z" -v "$OUT/cache:/b/cache:Z" -w /b "$IMG" bash -c 'set -e; lb config; lb build'
 
 iso=$(ls "$WORK"/*.iso | head -n1)
 name=vcnvme-live-$VERSION-amd64

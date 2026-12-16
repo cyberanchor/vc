@@ -1,0 +1,53 @@
+#!/bin/sh
+# Final stripping (runs after live-build's own hooks, e.g. 8040 removes /etc/mdadm/mdadm.conf).
+# Size reduction: docs, man pages, locales, i18n, apt caches, VeraCrypt translations, python (only pulled by xfsprogs).
+set -e
+# python3 is only here because xfsprogs hard-depends on python3 and python3-dbus (for xfs_scrub_all only).
+# The XFS tools needed for repair are C binaries. Purge python and install an EMPTY stub package that
+# provides python3/python3-dbus, so that dpkg/apt stay consistent (live-build runs apt again after the hooks).
+for t in xfs_repair mkfs.xfs xfs_db xfs_growfs xfs_info xfs_metadump xfs_copy xfs_logprint; do
+	command -v "$t" >/dev/null 2>&1 || echo "NOTE: $t missing"
+done
+pk=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null | awk '$1 ~ /^ii/ && $2 ~ /^(python3|libpython3)/ {print $2}' | tr '\n' ' ')
+echo "python packages installed: $pk"
+if [ -n "$pk" ]; then
+	dpkg --purge --force-depends $pk
+	rm -rf /tmp/stub; mkdir -p /tmp/stub/DEBIAN
+	cat > /tmp/stub/DEBIAN/control <<'CTL'
+Package: vcnvme-python-stub
+Version: 1.0
+Architecture: all
+Maintainer: vcnvme-live <nobody@invalid>
+Provides: python3, python3-dbus
+Description: empty stub standing in for python3 (not installed on purpose)
+ xfsprogs hard-depends on python3 for xfs_scrub_all only. This image has no Python.
+CTL
+	dpkg-deb --build /tmp/stub /tmp/vcnvme-python-stub.deb >/dev/null
+	dpkg -i /tmp/vcnvme-python-stub.deb
+	rm -rf /tmp/stub /tmp/vcnvme-python-stub.deb
+fi
+rm -f /usr/sbin/xfs_scrub_all /usr/sbin/xfs_scrub /usr/libexec/xfsprogs/xfs_scrub_all 2>/dev/null || true
+apt-get check
+# udev hwdb: only used for vendor/model strings and a few key maps
+rm -f /etc/udev/hwdb.bin /usr/lib/udev/hwdb.bin /lib/udev/hwdb.bin
+rm -rf /usr/lib/udev/hwdb.d
+# documentation and translations
+# keep only the copyright files (licence terms travel with redistributed binaries)
+find /usr/share/doc -type f ! -name copyright -delete 2>/dev/null || true
+find /usr/share/doc -xtype l -delete 2>/dev/null || true
+find /usr/share/doc -type d -empty -delete 2>/dev/null || true
+rm -rf /usr/share/man /usr/share/info /usr/share/i18n /usr/share/lintian /usr/share/bug /usr/share/doc-base /usr/share/groff
+rm -rf /usr/share/locale /usr/share/help /usr/share/X11/locale
+find /usr/share/veracrypt -iname '*.xml' ! -iname 'English*' -path '*Language*' -delete 2>/dev/null || true
+rm -rf /usr/share/veracrypt/doc 2>/dev/null || true
+# do-no-harm: live-build's hook 8040-remove-mdadm-configuration deleted the config; without it mdadm assembles arrays
+mkdir -p /etc/mdadm
+printf '# VCNVME Live: never assemble arrays automatically (do-no-harm policy).\n# Assemble by hand: mdadm --assemble --readonly /dev/md0 /dev/sdb1 /dev/sdc1\nAUTO -all\n' > /etc/mdadm/mdadm.conf
+# nvme-cli ships NVMe-over-fabrics autoconnect units and rules; there is no network
+for u in nvmf-autoconnect.service nvmefc-boot-connections.service; do ln -sf /dev/null "/etc/systemd/system/$u"; done
+rm -f /usr/lib/udev/rules.d/*nvmf*.rules /usr/lib/udev/rules.d/*nvmefc*.rules
+# caches
+rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/cache/debconf/*-old /var/lib/dpkg/*-old /var/log/*.log /var/log/apt /root/.bash_history
+# machine-id is created at boot
+rm -f /etc/machine-id; : > /etc/machine-id
+du -sm / --exclude=/proc --exclude=/sys --exclude=/dev 2>/dev/null | sed 's/^/rootfs MiB: /' || true
