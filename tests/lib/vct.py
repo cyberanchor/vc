@@ -24,6 +24,8 @@ class Guest:
             cond = not cond; detail += ' [DELIBERATELY INVERTED by VCTEST_BREAK]'
         self.results.append((name, bool(cond)))
         self.note('CHECK %s: %s %s' % (name, 'PASS' if cond else 'FAIL', detail))
+        if os.environ.get('VCTEST_STOP_AFTER') == name:     # negative controls: stop right after the inverted check
+            self.summary(); self.c.terminate(force=True); sys.exit(1)
         return bool(cond)
 
     def summary(self):
