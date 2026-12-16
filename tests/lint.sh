@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 ENGINE=${1:-podman}
 list() {
 	ls src/* build.sh scripts/*.sh tests/*.sh tests/guest/*.sh extras/arch/*.sh live-build/auto/* \
-	   live-build/config/hooks/normal/*.chroot live-build/config/includes.chroot_after_packages/etc/initramfs-tools/hooks/*
+	   live-build/config/hooks/normal/*.chroot live-build/config/hooks/normal/*.binary live-build/config/includes.chroot_after_packages/etc/initramfs-tools/hooks/*
 }
 list > /tmp/vcnvme-lint-list.txt
 "$ENGINE" run --rm -v "$PWD:/r:ro" -v /tmp/vcnvme-lint-list.txt:/list:ro -w /r docker.io/library/debian:trixie bash -c '

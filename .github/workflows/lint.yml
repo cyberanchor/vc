@@ -10,7 +10,7 @@ jobs:
           {
             ls src/*
             ls build.sh scripts/*.sh tests/*.sh tests/guest/*.sh extras/arch/*.sh live-build/auto/*
-            ls live-build/config/hooks/normal/*.chroot
+            ls live-build/config/hooks/normal/*.chroot live-build/config/hooks/normal/*.binary
             ls live-build/config/includes.chroot_after_packages/etc/initramfs-tools/hooks/*
           } > scripts.txt
           cat scripts.txt
