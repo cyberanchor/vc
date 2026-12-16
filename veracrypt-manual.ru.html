@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VeraCrypt 1.26.29 на ADATA SU650 — сборка, скрытность, полный список команд</title>
+<title>VeraCrypt 1.26.31 в Linux — сборка, скрытые тома, полный справочник команд</title>
 <style>
 :root{
   --bg:#10151c; --panel:#171e28; --panel2:#1d2632; --border:#2a3646;
@@ -54,10 +54,12 @@ hr{border:0;border-top:1px solid var(--border);margin:2em 0}
 <body>
 <div class="wrap">
 
-<h1>VeraCrypt 1.26.29 на ADATA SU650<br><span class="v">сборка · полная скрытность · все команды</span></h1>
-<p class="dim">Мануал подготовлен по исходникам и документации VeraCrypt 1.26.29 (релиз 9 июня 2026).
-Все команды проверены на официальном консольном бинарнике 1.26.29 в Linux. Команды с <code>/dev/sdX</code>
-стирают данные безвозвратно — сначала прочитайте раздел «Проверки».</p>
+<h1>VeraCrypt 1.26.31 в Linux<br><span class="v">сборка · скрытые тома · все команды</span></h1>
+<p class="dim">Мануал подготовлен по исходникам и документации VeraCrypt 1.26.31 (релиз 2 ноября 2026).
+Команды проверены на официальном консольном бинарнике 1.26.31 в виртуальной машине QEMU/KVM; то, что в виртуальной
+машине проверить нельзя (например, ATA Secure Erase на настоящем SATA-SSD), помечено в тексте. Диск ADATA SU650 в
+разделе 2 — лишь пример SATA-SSD. Команды с <code>/dev/sdX</code> стирают данные безвозвратно — сначала прочитайте
+раздел «Проверки».</p>
 
 <div class="toc">
 <b>Содержание</b><br>
@@ -80,37 +82,37 @@ hr{border:0;border-top:1px solid var(--border);margin:2em 0}
 <h2 id="p1">1. Бинарь для Arch Linux: варианты от простого к сложному</h2>
 
 <h3>1.1. Официальный репозиторий Arch (проще всего)</h3>
-<p>VeraCrypt 1.26.29 есть в официальном репозитории <b>extra</b> — AUR не нужен:</p>
+<p>VeraCrypt есть в официальном репозитории <b>extra</b> — AUR не нужен (на 2026-12-16 там 1.26.31-2; актуальную версию покажет <code>pacman -Si veracrypt</code>):</p>
 <pre><span class="c"># установка</span>
 sudo pacman -Syu veracrypt
-veracrypt --version          <span class="c"># VeraCrypt 1.26.29</span></pre>
+veracrypt --version          <span class="c"># VeraCrypt 1.26.31</span></pre>
 
 <h3>1.2. Портативный AppImage с GitHub (лучший «портабл»)</h3>
 <p>AppImage собран универсально, несёт с собой совместимую библиотеку FUSE
 (см. release notes 1.26.29: «bundle a matching FUSE library»). Нужен только модуль ядра
 <code>fuse</code> (есть в ядре Arch по умолчанию; проверить: <code>modprobe fuse</code>).</p>
 <pre><span class="c"># скачать + проверить подпись</span>
-curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.29/VeraCrypt-1.26.29-x86_64.AppImage
-curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.29/VeraCrypt-1.26.29-x86_64.AppImage.sig
+curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/VeraCrypt-1.26.31-x86_64.AppImage
+curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/VeraCrypt-1.26.31-x86_64.AppImage.sig
 gpg --keyserver keyserver.ubuntu.com --recv-keys 5069A233D55A0EEB174A5FC3821ACD02680D16DE
-gpg --verify VeraCrypt-1.26.29-x86_64.AppImage.sig VeraCrypt-1.26.29-x86_64.AppImage
+gpg --verify VeraCrypt-1.26.31-x86_64.AppImage.sig VeraCrypt-1.26.31-x86_64.AppImage
 
-chmod +x VeraCrypt-1.26.29-x86_64.AppImage
-./VeraCrypt-1.26.29-x86_64.AppImage --version   <span class="c"># GUI-билд, но CLI работает: все команды ниже + флаг -t</span></pre>
+chmod +x VeraCrypt-1.26.31-x86_64.AppImage
+./VeraCrypt-1.26.31-x86_64.AppImage --version   <span class="c"># GUI-билд, но CLI работает: все команды ниже + флаг -t</span></pre>
 
 <h3>1.3. Только консоль, без установки (generic tarball)</h3>
-<p>Официальный <code>veracrypt-1.26.29-setup.tar.bz2</code> — это makeself-архив с готовым
+<p>Официальный <code>veracrypt-1.26.31-setup.tar.bz2</code> — это makeself-архив с готовым
 консольным бинарником. Он <b>не полностью статичен</b>: тянет только
 <code>glibc</code>, <code>libstdc++</code>/<code>libgcc</code> и <code>libfuse.so.2</code>
 (проверено <code>ldd</code>). На Arch библиотека FUSE2 ставится пакетом <code>fuse2</code>.</p>
 <pre>sudo pacman -S fuse2                      <span class="c"># libfuse.so.2 (это НЕ fuse3!)</span>
-curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.29/veracrypt-1.26.29-setup.tar.bz2
-tar -xjf veracrypt-1.26.29-setup.tar.bz2
-./veracrypt-1.26.29-setup-console-x64 --noexec --target vcx   <span class="c"># распаковать БЕЗ запуска инсталлятора</span>
+curl -LO https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt_1.26.31/veracrypt-1.26.31-setup.tar.bz2
+tar -xjf veracrypt-1.26.31-setup.tar.bz2
+./veracrypt-1.26.31-setup-console-x64 --noexec --target vcx   <span class="c"># распаковать БЕЗ запуска инсталлятора</span>
 <span class="c"># внутри vcx/veracrypt_install_console_x64.sh — вложенный tar.gz (найти gzip-магию 1f 8b 08)</span>
 python3 -c "d=open('vcx/veracrypt_install_console_x64.sh','rb').read();i=d.find(b'\x1f\x8b\x08');open('pkg.tar.gz','wb').write(d[i:])"
 tar -xzf pkg.tar.gz
-./usr/bin/veracrypt --version        <span class="c"># VeraCrypt 1.26.29 — портабельно</span></pre>
+./usr/bin/veracrypt --version        <span class="c"># VeraCrypt 1.26.31 — портабельно</span></pre>
 <div class="note"><b>Насчёт «фулл-статик / musl»:</b>
 официальной статической или musl-сборки <b>нет</b>. Консольный бинарь и так не зависит от wxWidgets
 (только glibc/libstdc++/libfuse) — на практике он переносится между дистрибутивами.
@@ -120,7 +122,7 @@ AppImage или собранный своими руками консольны�
 
 <h3>1.4. Сборка из исходников на Arch (свой консольный бинарь)</h3>
 <pre>sudo pacman -S --needed base-devel git yasm pkgconf fuse2 pcsclite   <span class="c"># wxgtk3 нужен только для GUI</span>
-git clone --depth 1 --branch VeraCrypt_1.26.29 https://github.com/veracrypt/VeraCrypt.git
+git clone --depth 1 --branch VeraCrypt_1.26.31 https://github.com/veracrypt/VeraCrypt.git
 cd VeraCrypt/src
 make NOGUI=1                        <span class="c"># консольный бинарь, без wxWidgets: src/Main/veracrypt</span>
 <span class="c"># GUI-вариант: make WXSTATIC=1  (статический wxWidgets, нужен wxgtk3)</span></pre>
@@ -236,7 +238,7 @@ sha256sum /mnt/usb/keyfile_a.dat /root/.local/share/keys/keyfile_b.dat   <span c
 <h2 id="p5">5. Создание тома: AES + Argon2id на сыром устройстве</h2>
 
 <h3>5.1. Про «AES + Argon2id + BLAKE2b»</h3>
-<p>В VeraCrypt 1.26.29 добавлен <b>Argon2id</b> (RFC 9106) как альтернативный KDF.
+<p>В VeraCrypt 1.26.29 добавлен <b>Argon2id</b> (RFC 9106) как альтернативный KDF (для несистемных томов).
 Отдельного «BLAKE2b-512» выбирать не нужно: <b>Argon2id использует BLAKE2b внутри себя</b>
 (см. страницу Argon2id в документации). Итог: <code>--encryption=AES</code> (AES-256-XTS) +
 <code>--hash=Argon2id</code> = ровно та связка, что вы просили. Для PBKDF2-пути в списке PRF есть
@@ -483,7 +485,7 @@ wipefs $DEV; blkid -p $DEV; fdisk -l $DEV; lsblk -f $DEV</pre>
 <li><b>Отрицание без скрытого тома</b> = легенда «диск просто затёрт утилитой случайными данными» —
 это официально признанный VeraCrypt сценарий (см. Plausible Deniability). Пока пароль не известен,
 отличить том от стёртого диска невозможно.</li>
-<li><b>TRIM не ломает картину</b>: в 1.26.29 на Linux dm-таблица создаётся без
+<li><b>TRIM не ломает картину</b>: в 1.26.31 (как и в 1.26.29) на Linux dm-таблица создаётся без
 <code>allow_discards</code> (проверено: <code>fstrim</code> отвечает «not supported»). Удалённые файлы
 остаются шифрошумом, диск не «пятнится» нулями. Не добавляйте <code>discard</code> в опции
 монтирования и не трогайте dm-таблицу руками.</li>
@@ -506,7 +508,8 @@ wipefs $DEV; blkid -p $DEV; fdisk -l $DEV; lsblk -f $DEV</pre>
 <p>Все проверки выполнены на полигоне: виртуальный SCSI-диск <code>scsi_debug</code> 2 ГиБ
 (<code>/dev/sdc</code>, с включённым UNMAP/TRIM — <code>modprobe scsi_debug dev_size_mb=2048 lbpu=1 lbprz=1</code>)
 и loop-устройство 1 ГиБ для теста скрытого тома. Использовался официальный консольный бинарник
-VeraCrypt 1.26.29. Настоящий ATA SECURITY ERASE — аппаратная команда контроллера; в песочнице его
+VeraCrypt 1.26.29 (тесты Т1–Т5 — результаты автора исходной версии мануала; Т3–Т5 повторены на 1.26.31 в QEMU,
+см. <code>tests/logs/</code> репозитория, Т1–Т2 не повторялись). Настоящий ATA SECURITY ERASE — аппаратная команда контроллера; в песочнице его
 эффект эмулировался детерминированным обнулением всех LBA (<code>blkdiscard --zeroout</code>).</p>
 
 <h3>Т1. TRIM стирает «удалённые остатки»</h3>
@@ -531,10 +534,10 @@ grep -c SECRET_MARKER /dev/sdc            <span class="c"># → 0  (прочит
 <tr><td>контраст: обычная ext4</td><td>χ² = 2.66×10⁸ — структура ФС видна мгновенно</td></tr>
 </table>
 
-<h3>Т4. TRIM через том: в 1.26.29 на Linux фактически заблокирован</h3>
+<h3>Т4. TRIM через том: в 1.26.29–1.26.31 на Linux фактически заблокирован</h3>
 <pre>fstrim -v /mnt/vault     <span class="c"># → "the discard operation is not supported"</span></pre>
 <p>Причина — в исходнике <code>Core/Unix/Linux/CoreLinux.cpp</code> таблица dm-crypt создаётся
-<b>без <code>allow_discards</code></b>. Для наглядности в тесте опция была добавлена вручную
+<b>без <code>allow_discards</code></b> (повторно проверено на 1.26.31: <code>dmsetup table</code>). Для наглядности в тесте опция была добавлена вручную
 (<code>dmsetup reload … 1 allow_discards</code>): после этого <code>fstrim</code> обнулил свободные
 блоки, и на сыром диске появилась читаемая «карта»: первые ~18 блоков по 64К — случайные
 (суперблок и файлы), далее — сплошные нули. Вывод: с настройками по умолчанию утечки нет;
@@ -561,9 +564,10 @@ grep -c SECRET_MARKER /dev/sdc            <span class="c"># → 0  (прочит
 <!-- ============ sources ============ -->
 <h2 id="src">Источники</h2>
 <ul class="dim">
-<li>Исходники 1.26.29: <a href="https://github.com/veracrypt/VeraCrypt/tree/VeraCrypt_1.26.29">github.com/veracrypt/VeraCrypt</a>
+<li>Исходники 1.26.31: <a href="https://github.com/veracrypt/VeraCrypt/tree/VeraCrypt_1.26.31">github.com/veracrypt/VeraCrypt</a>
 (Volume/VolumeHeader.cpp, Volume/VolumeLayout.cpp, Core/VolumeCreator.cpp, Driver/Ntdriver.c, Common/Pkcs5.c — get_argon2_params, Build/Packaging/arch/)</li>
-<li>Релиз и бинарники: <a href="https://github.com/veracrypt/VeraCrypt/releases/tag/VeraCrypt_1.26.29">VeraCrypt 1.26.29 Releases</a></li>
+<li>Релиз и бинарники: <a href="https://github.com/veracrypt/VeraCrypt/releases/tag/VeraCrypt_1.26.31">VeraCrypt 1.26.31 Releases</a>,
+<a href="https://veracrypt.io/en/Release%20Notes.html">Release Notes</a></li>
 <li>Документация: <a href="https://veracrypt.io/en/Argon2id.html">Argon2id</a>,
 <a href="https://veracrypt.io/en/Trim%20Operation.html">Trim Operation</a>,
 <a href="https://veracrypt.io/en/Plausible%20Deniability.html">Plausible Deniability</a>,
@@ -574,9 +578,9 @@ grep -c SECRET_MARKER /dev/sdc            <span class="c"># → 0  (прочит
 <a href="https://www.techpowerup.com/ssd-specs/adata-ultimate-su650-480-gb.d1002">TechPowerUp SU650</a></li>
 </ul>
 <hr>
-<p class="dim">Сгенерировано по результатам разбора исходников 1.26.29 и прогона команд на официальном
-консольном бинарнике VeraCrypt 1.26.29 (создание Argon2id-тома, монтирование через dm-crypt,
-mkfs.ext4 на /dev/mapper/veracrypt*, размонтирование — проверено вживую).</p>
+<p class="dim">Исправленная редакция: разбор исходников 1.26.31 и прогон команд на официальном консольном бинарнике
+VeraCrypt 1.26.31 в QEMU (создание Argon2id-тома, монтирование через dm-crypt, mkfs.ext4 на /dev/mapper/veracrypt*,
+размонтирование, смена пароля, бэкап заголовка, скрытый том). Список правок — в CHANGES.md репозитория.</p>
 
 </div>
 </body>
