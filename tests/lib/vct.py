@@ -4,6 +4,7 @@ import pexpect, time, re, os, sys, socket
 
 class Guest:
     def __init__(self, argv, log, timeout=600):
+        self.logpath = log
         self.log = open(log, 'w', buffering=1)
         self.c = pexpect.spawn(argv[0], argv[1:], encoding='utf-8', codec_errors='replace', timeout=timeout)
         self.c.logfile_read = self.log
@@ -15,6 +16,7 @@ class Guest:
 
     # ---- logging / checks -------------------------------------------------
     def note(self, s):
+        if self.log.closed: self.log = open(self.logpath, 'a')
         self.log.write('\n#### %s\n' % s); self.log.flush()
 
     def check(self, name, cond, detail=''):
