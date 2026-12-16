@@ -1,0 +1,25 @@
+name: lint
+on: [push, pull_request]
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect shell scripts
+        run: |
+          {
+            ls src/*
+            ls build.sh scripts/*.sh tests/*.sh tests/guest/*.sh extras/arch/*.sh live-build/auto/*
+            ls live-build/config/hooks/normal/*.chroot
+            ls live-build/config/includes.chroot_after_packages/etc/initramfs-tools/hooks/*
+          } > scripts.txt
+          cat scripts.txt
+      - name: bash -n / sh -n
+        run: |
+          while read -r f; do
+            if head -n1 "$f" | grep -q bash; then bash -n "$f"; else sh -n "$f"; fi
+          done < scripts.txt
+      - name: shellcheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          xargs shellcheck -x -S warning < scripts.txt
