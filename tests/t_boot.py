@@ -7,13 +7,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib
 import vct, qlib
 mode, log = sys.argv[1:3]
 W = '/w'
-nv = W + '/nvme-boot.img'
+nv = W + '/nvme-boot-%s.img' % mode
 os.system('truncate -s 256M %s' % nv)
 a = qlib.base(mon=W + '/mon-%s.sock' % mode, machine='q35,smm=on' if mode == 'uefi-sb' else None)
 if mode == 'bios-cd':   a += qlib.live_cdrom(W + '/test.iso')
 elif mode == 'bios-usb': a += qlib.live_usb(W + '/test.iso')
-elif mode == 'uefi':    a += qlib.uefi(W + '/vars.fd') + qlib.live_cdrom(W + '/test.iso')
-elif mode == 'uefi-sb': a += qlib.uefi(W + '/vars.fd', secure=True) + qlib.live_cdrom(W + '/test.iso')
+elif mode == 'uefi':    a += qlib.uefi(W + '/vars-%s.fd' % mode) + qlib.live_cdrom(W + '/test.iso')
+elif mode == 'uefi-sb': a += qlib.uefi(W + '/vars-%s.fd' % mode, secure=True) + qlib.live_cdrom(W + '/test.iso')
 a += qlib.nvme(nv, 'nv0', 'BOOTNVME01')
 g = vct.Guest(a, log)
 t0 = time.time(); g.wait_shell(900); g.note('time to root shell: %.0fs' % (time.time() - t0))
