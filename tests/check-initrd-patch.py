@@ -12,7 +12,8 @@ for o in off:
         raw = lzma.LZMADecompressor(format=lzma.FORMAT_XZ).decompress(data[o:])
     except Exception as e:
         continue
-    print('decompressed stream at %d: %d bytes (cpio newc: %s)' % (o, len(raw), raw[:6]))
+    if len(raw) < (8 << 20): continue          # modules inside the initrd are xz files too: only the main cpio archive is wanted
+    print('main archive: xz stream at %d, %d bytes uncompressed, magic %s' % (o, len(raw), raw[:6]))
     ok['patch'] = b'vcnvme-live patch: a medium was named on the command line' in raw
     i = raw.find(b'vcnvme-live patch')
     if i >= 0:
