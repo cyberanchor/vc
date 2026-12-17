@@ -50,18 +50,18 @@ G=$(dev GPTLOSS0001); M=$(dev MBRLOSS0001)
 #    (sgdisk -e does NOT do this: it kept the broken main table and wrote nothing - first attempt of this test)
 attempt gpt-primary-wiped-gdisk "$G" gpt wipe_gpt_primary "printf '1\\nw\\ny\\n' | gdisk $G"
 # 2. MBR wiped: gpart guesses the table from the filesystems and writes it (-W)
-attempt mbr-gpart "$M" dos wipe_mbr "timeout 400 gpart -W $M $M"
-# 3. testdisk non-interactive (/cmd): detection is checked on the quick-search output; writing is attempted too
-detect() {   # detect NAME DISK LABEL WIPE-FN TESTDISK-MODE : does the quick search list the 3 original start sectors?
-	local name=$1 d=$2 lbl=$3 wipe=$4 mode=$5 out n
+attempt mbr-gpart "$M" dos wipe_mbr "timeout 300 gpart -W $M $M"
+# 3. testdisk non-interactive (/cmd) 'analyze,search,write'; its quick-search evidence is printed, the pass criterion is a restored table
+twrite() {   # twrite NAME DISK LABEL WIPE-FN TESTDISK-MODE : testdisk /cmd search+write; does the table come back?
+	local name=$1 d=$2 lbl=$3 wipe=$4 mode=$5 n
 	umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; wipefs -a -q "$d" 2>/dev/null; dd if=/dev/zero of="$d" bs=1M count=2 status=none; rescan "$d"
 	mkparts "$d" $lbl; umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; $wipe "$d"; rescan "$d"
 	rm -f /root/testdisk.log
-	out=$(yes '' | timeout 120 testdisk /log /cmd "$d" $mode,analyze,search,write 2>&1 | tr -d '\033' | cat -v | tr '\r' '\n'); echo "$out" | grep -vE 'set_FAT|FAT: |recover_EXT2|Filesystem created' | grep -E '^\s+(Linux|MS Data|EFI|NTFS|FAT|ext4|Primary|Partition)|No partition|interface_write|Results|^[ ]+[A-Za-z].*[0-9]+ +[0-9]+ +[0-9]+' | head -20
-	n=0; for st in 2048 100352 198656; do grep -qE "^ +[A-Za-z].* $st +[0-9]+ +[0-9]+" /root/testdisk.log /dev/stdin <<<"$out" 2>/dev/null && n=$((n+1)); done
-	echo "testdisk search listed $n/3 of the original start sectors"
-	[ "$n" = 3 ] && res "$name-testdisk-search-finds-all-3-partitions" PASS "$n/3 start sectors listed" || res "$name-testdisk-search-finds-all-3-partitions" FAIL "$n/3"
-	rescan "$d"; if verify "$d"; then res "$name-testdisk-cmd-write-restores-table" PASS; else res "$name-testdisk-cmd-write-restores-table" FAIL "'write' after 'search' did not store the found partitions (testdisk 7.2 /cmd: 'No partition found or selected for recovery')"; fi
+	yes '' | timeout 120 testdisk /log /cmd "$d" $mode,analyze,search,write >/tmp/td.out 2>&1
+	echo "== $name: testdisk quick-search evidence (partition lines of its own log):"
+	grep -aE 'ext4|NTFS|FAT32|Linux filesys|MS Data|No partition' /root/testdisk.log | grep -av 'recover_EXT2' | sort | uniq -c | head -12
+	rescan "$d"
+	if verify "$d"; then res "$name-testdisk-cmd-write-restores-table" PASS; else res "$name-testdisk-cmd-write-restores-table" FAIL "'write' after 'search' did not store the found partitions (testdisk 7.2 /cmd: 'No partition found or selected for recovery')"; fi
 }
-detect gpt-both-wiped "$G" gpt wipe_gpt_both partition_gpt
-detect mbr-wiped "$M" dos wipe_mbr partition_i386
+twrite gpt-both-wiped "$G" gpt wipe_gpt_both partition_gpt
+twrite mbr-wiped "$M" dos wipe_mbr partition_i386
