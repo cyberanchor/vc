@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # sdinfo - decode the CID/CSD registers of an SD / microSD / eMMC card (sysfs).
 #
-# Usage: sdinfo [mmcblkN]            decode the card behind /dev/mmcblkN (default: all)
-#        sdinfo --cid HEX --csd HEX [--type SD|MMC] [--size BYTES]   decode given registers
+# One self-contained pure-bash script (no Python, no external decoder): copy it
+# anywhere. Reading the registers from sysfs needs no special privileges.
+#
+# Usage and options: sdinfo --help
 #
 # Shows manufacturer (ID looked up in a table of known vendors), OEM id, product
 # name, revision, serial number, manufacturing date, the capacity computed from
@@ -13,10 +15,37 @@
 # NOTE: USB card readers do not expose the CID/CSD registers (the card sits behind
 # a USB mass-storage bridge). Only native SD/MMC controllers (PCI sdhci, rtsx,
 # laptop slots, SoC) show /dev/mmcblkN and these registers.
+#
+# Exit codes:
+#   0  success
+#   1  usage error, bad registers, no MMC/SD device found, or a device without CID/CSD
 set -uo pipefail
-VERSION=1.0.0
-die() { printf 'sdinfo: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+
+readonly PROG=sdinfo
+readonly VERSION=1.1.0
+
+die()  { printf '%s: %s\n' "$PROG" "$*" >&2; exit 1; }
+warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
+
+usage() {
+	cat <<'EOF'
+sdinfo - decode the CID/CSD registers of an SD / microSD / eMMC card (sysfs).
+
+Usage: sdinfo [mmcblkN]            decode the card behind /dev/mmcblkN (default: all)
+       sdinfo --cid HEX --csd HEX [--type SD|MMC] [--size BYTES]   decode given registers
+       sdinfo --help | --version
+
+Shows manufacturer (ID looked up in a table of known vendors), OEM id, product
+name, revision, serial number, manufacturing date, the capacity computed from
+the CSD register and the capacity the kernel reports. A mismatch is a hint
+of a fake/relabelled card (a match proves nothing: fakes often forge the CSD
+too - verify with f3: f3write/f3read, or f3probe --destructive).
+
+NOTE: USB card readers do not expose the CID/CSD registers (the card sits behind
+a USB mass-storage bridge). Only native SD/MMC controllers (PCI sdhci, rtsx,
+laptop slots, SoC) show /dev/mmcblkN and these registers.
+EOF
+}
 
 # Known manufacturer IDs (MID). SD and eMMC share the 8-bit space, so the
 # table is chosen by card type.
@@ -35,36 +64,62 @@ mmc_vendor() {
 	esac
 }
 
-# bits HEX HI LO  -> unsigned value of bit range [HI:LO] of a 128-bit big-endian register
+# bits HEX HI LO: unsigned value of bit range [HI:LO] of a 128-bit big-endian register
 bits() {
-	local hex=$1 hi=$2 lo=$3
-	python_free_bits "$hex" "$hi" "$lo"
-}
-python_free_bits() {
-	local hex=$1 hi=$2 lo=$3 v=0 i bit
+	local hex=$1 hi=$2 lo=$3 value=0 i nibble digit bit
 	for ((i = hi; i >= lo; i--)); do
-		local nib=$(( 31 - i / 4 ))
-		local d=$(( 16#${hex:$nib:1} ))
-		bit=$(( (d >> (i % 4)) & 1 ))
-		v=$(( (v << 1) | bit ))
+		nibble=$(( 31 - i / 4 ))
+		digit=$(( 16#${hex:$nibble:1} ))
+		bit=$(( (digit >> (i % 4)) & 1 ))
+		value=$(( (value << 1) | bit ))
 	done
-	echo "$v"
+	echo "$value"
 }
-ascii() {   # ascii HEX HI LO  (byte-aligned range)
-	local hex=$1 hi=$2 lo=$3 out='' i b
+
+# ascii HEX HI LO: the byte-aligned bit range [HI:LO] as printable ASCII ('?' for other bytes)
+ascii() {
+	local hex=$1 hi=$2 lo=$3 out='' i byte
 	for ((i = hi; i > lo; i -= 8)); do
-		b=$(( $(python_free_bits "$hex" "$i" $((i - 7))) ))
-		if [ "$b" -ge 32 ] && [ "$b" -lt 127 ]; then out+=$(printf "\\x$(printf %02x "$b")"); else out+='?'; fi
+		byte=$(bits "$hex" "$i" $((i - 7)))
+		if [ "$byte" -ge 32 ] && [ "$byte" -lt 127 ]; then
+			out+=$(printf '%b' "\\x$(printf %02x "$byte")")
+		else
+			out+='?'
+		fi
 	done
 	printf '%s' "$out"
 }
 
-decode() {   # decode TYPE CID CSD REPORTED_BYTES NAME
-	local type=$1 cid=${2,,} csd=${3,,} rep=$4 label=$5
+# csd_capacity TYPE CSD: prints "BYTES NOTE" (BYTES = 0 when the CSD cannot tell)
+csd_capacity() {
+	local type=$1 csd=$2 version csize mult blen
+	version=$(bits "$csd" 127 126)
+	if [ "$type" = SD ] && [ "$version" -eq 1 ]; then          # CSD v2.0 (SDHC/SDXC)
+		csize=$(bits "$csd" 69 48)
+		echo "$(( (csize + 1) * 524288 ))"
+	elif [ "$type" = SD ] && [ "$version" -eq 0 ]; then        # CSD v1.0 (SDSC)
+		csize=$(bits "$csd" 73 62); mult=$(bits "$csd" 49 47); blen=$(bits "$csd" 83 80)
+		echo "$(( (csize + 1) * (1 << (mult + 2)) * (1 << blen) ))"
+	elif [ "$type" = SD ] && [ "$version" -eq 2 ]; then        # CSD v3.0 (SDUC)
+		csize=$(bits "$csd" 75 48)
+		echo "$(( (csize + 1) * 524288 ))"
+	else
+		csize=$(bits "$csd" 73 62); mult=$(bits "$csd" 49 47); blen=$(bits "$csd" 83 80)
+		if [ "$csize" -eq 4095 ]; then
+			echo "0 CSD C_SIZE=0xFFF: eMMC capacity is in EXT_CSD (mmc extcsd read)"
+		else
+			echo "$(( (csize + 1) * (1 << (mult + 2)) * (1 << blen) ))"
+		fi
+	fi
+}
+
+# decode TYPE CID CSD REPORTED_BYTES LABEL: print the decoded registers
+decode() {
+	local type=$1 cid=${2,,} csd=${3,,} reported=$4 label=$5
+	local mid revision_hi revision_lo serial year month version capacity note diff
 	[ ${#cid} -eq 32 ] || die "CID must be 32 hex digits (got ${#cid})"
 	[ ${#csd} -eq 32 ] || die "CSD must be 32 hex digits (got ${#csd})"
 	[[ $cid =~ ^[0-9a-f]+$ && $csd =~ ^[0-9a-f]+$ ]] || die "CID/CSD must be hexadecimal"
-	local mid prv_h prv_l psn year month
 	mid=$(bits "$cid" 127 120)
 	echo "== $label  (type $type)"
 	printf '  CID:           %s\n  CSD:           %s\n' "$cid" "$csd"
@@ -72,44 +127,35 @@ decode() {   # decode TYPE CID CSD REPORTED_BYTES NAME
 		printf '  Manufacturer:  0x%02x  %s\n' "$mid" "$(mmc_vendor "$mid")"
 		printf '  OEM/App ID:    0x%02x\n' "$(bits "$cid" 111 104)"
 		printf '  Product name:  %s\n' "$(ascii "$cid" 103 56)"
-		prv_h=$(bits "$cid" 55 52); prv_l=$(bits "$cid" 51 48)
-		psn=$(bits "$cid" 47 16)
+		revision_hi=$(bits "$cid" 55 52); revision_lo=$(bits "$cid" 51 48)
+		serial=$(bits "$cid" 47 16)
 		month=$(bits "$cid" 15 12); year=$(( $(bits "$cid" 11 8) + 2013 ))
-		printf '  Revision:      %d.%d\n  Serial:        0x%08x (%d)\n' "$prv_h" "$prv_l" "$psn" "$psn"
+		printf '  Revision:      %d.%d\n  Serial:        0x%08x (%d)\n' "$revision_hi" "$revision_lo" "$serial" "$serial"
 		printf '  Date:          %04d-%02d (eMMC year base 2013 assumed; 1997 for old cards)\n' "$year" "$month"
 	else
 		printf '  Manufacturer:  0x%02x  %s\n' "$mid" "$(sd_vendor "$mid")"
 		printf '  OEM/App ID:    %s\n' "$(ascii "$cid" 119 104)"
 		printf '  Product name:  %s\n' "$(ascii "$cid" 103 64)"
-		prv_h=$(bits "$cid" 63 60); prv_l=$(bits "$cid" 59 56)
-		psn=$(bits "$cid" 55 24)
+		revision_hi=$(bits "$cid" 63 60); revision_lo=$(bits "$cid" 59 56)
+		serial=$(bits "$cid" 55 24)
 		year=$(( $(bits "$cid" 19 12) + 2000 )); month=$(bits "$cid" 11 8)
-		printf '  Revision:      %d.%d\n  Serial:        0x%08x (%d)\n' "$prv_h" "$prv_l" "$psn" "$psn"
+		printf '  Revision:      %d.%d\n  Serial:        0x%08x (%d)\n' "$revision_hi" "$revision_lo" "$serial" "$serial"
 		printf '  Date:          %04d-%02d\n' "$year" "$month"
 	fi
-	# capacity from CSD
-	local ver csize mult bl cap=0 note=
-	ver=$(bits "$csd" 127 126)
-	if [ "$type" = SD ] && [ "$ver" -eq 1 ]; then             # CSD v2.0 (SDHC/SDXC)
-		csize=$(bits "$csd" 69 48); cap=$(( (csize + 1) * 524288 ))
-	elif [ "$type" = SD ] && [ "$ver" -eq 0 ]; then           # CSD v1.0 (SDSC)
-		csize=$(bits "$csd" 73 62); mult=$(bits "$csd" 49 47); bl=$(bits "$csd" 83 80)
-		cap=$(( (csize + 1) * (1 << (mult + 2)) * (1 << bl) ))
-	elif [ "$type" = SD ] && [ "$ver" -eq 2 ]; then          # CSD v3.0 (SDUC)
-		csize=$(bits "$csd" 75 48); cap=$(( (csize + 1) * 524288 ))
+	version=$(bits "$csd" 127 126)
+	read -r capacity note <<<"$(csd_capacity "$type" "$csd")"
+	printf '  CSD version:   %d\n' "$((version + 1))"
+	if [ "$capacity" -gt 0 ]; then
+		printf '  CSD capacity:  %d bytes (%d MiB)\n' "$capacity" "$((capacity / 1048576))"
 	else
-		csize=$(bits "$csd" 73 62); mult=$(bits "$csd" 49 47); bl=$(bits "$csd" 83 80)
-		if [ "$csize" -eq 4095 ]; then note="CSD C_SIZE=0xFFF: eMMC capacity is in EXT_CSD (mmc extcsd read)"; cap=0
-		else cap=$(( (csize + 1) * (1 << (mult + 2)) * (1 << bl) )); fi
+		echo "  CSD capacity:  n/a${note:+ ($note)}"
 	fi
-	printf '  CSD version:   %d\n' "$((ver + 1))"
-	if [ "$cap" -gt 0 ]; then printf '  CSD capacity:  %d bytes (%d MiB)\n' "$cap" "$((cap / 1048576))"; else echo "  CSD capacity:  n/a${note:+ ($note)}"; fi
-	if [ -n "$rep" ] && [ "$rep" -gt 0 ]; then
-		printf '  Kernel size:   %d bytes (%d MiB)\n' "$rep" "$((rep / 1048576))"
-		if [ "$cap" -gt 0 ]; then
+	if [ -n "$reported" ] && [ "$reported" -gt 0 ]; then
+		printf '  Kernel size:   %d bytes (%d MiB)\n' "$reported" "$((reported / 1048576))"
+		if [ "$capacity" -gt 0 ]; then
 			# SD cards lose a little to the protected area: allow 1 %
-			local diff=$(( cap > rep ? cap - rep : rep - cap ))
-			if [ $(( diff * 100 )) -gt $(( cap )) ]; then
+			diff=$(( capacity > reported ? capacity - reported : reported - capacity ))
+			if [ $(( diff * 100 )) -gt "$capacity" ]; then
 				echo "  HINT: kernel size and CSD capacity differ by more than 1 % - the card is suspicious (fake or damaged)."
 			else
 				echo "  Capacity: CSD and kernel size agree. This does NOT prove the flash is real: run f3 (f3write/f3read)."
@@ -118,45 +164,55 @@ decode() {   # decode TYPE CID CSD REPORTED_BYTES NAME
 	fi
 }
 
+# read_sys FILE: contents of a sysfs attribute without the trailing newline
 read_sys() { [ -r "$1" ] && tr -d '\n' <"$1"; }
 
-CID='' CSD='' TYPE='' SIZE='' ARG=''
-while [ $# -gt 0 ]; do
-	case $1 in
-		-h|--help) usage; exit 0 ;;
-		--version) echo "sdinfo $VERSION"; exit 0 ;;
-		--cid) CID=${2:?}; shift 2 ;;
-		--csd) CSD=${2:?}; shift 2 ;;
-		--type) TYPE=${2:?}; shift 2 ;;
-		--size) SIZE=${2:?}; shift 2 ;;
-		-*) die "unknown option: $1" ;;
-		*) ARG=$1; shift ;;
-	esac
-done
+# decode_device NAME: decode one /dev/mmcblkN from sysfs; rc 1 when it cannot be decoded
+decode_device() {
+	local name=$1 sys=/sys/block/$1/device cid csd type sectors
+	case $name in mmcblk[0-9]*[0-9]p[0-9]*|*boot[0-9]|*rpmb) return 0 ;; esac
+	[ -d "$sys" ] || { warn "$name is not an MMC/SD device"; return 1; }
+	cid=$(read_sys "$sys/cid"); csd=$(read_sys "$sys/csd"); type=$(read_sys "$sys/type")
+	if [ -z "$cid" ] || [ -z "$csd" ]; then warn "no CID/CSD in sysfs for $name"; return 1; fi
+	sectors=$(read_sys "/sys/block/$name/size")
+	decode "${type:-SD}" "$cid" "$csd" "$(( ${sectors:-0} * 512 ))" "/dev/$name"
+	echo "  sysfs name: $(read_sys "$sys/name")  manfid: $(read_sys "$sys/manfid")  oemid: $(read_sys "$sys/oemid")  serial: $(read_sys "$sys/serial")  date: $(read_sys "$sys/date")"
+}
 
-if [ -n "$CID" ] || [ -n "$CSD" ]; then
-	[ -n "$CID" ] && [ -n "$CSD" ] || die "--cid and --csd go together"
-	decode "${TYPE:-SD}" "$CID" "$CSD" "${SIZE:-0}" "given registers"
-	exit 0
-fi
+main() {
+	local cid='' csd='' type='' size='' arg='' dev rc=0 sys
+	local -a devices=()
+	while [ $# -gt 0 ]; do
+		case $1 in
+			-h|--help) usage; exit 0 ;;
+			--version) echo "$PROG $VERSION"; exit 0 ;;
+			--cid) cid=${2:?}; shift 2 ;;
+			--csd) csd=${2:?}; shift 2 ;;
+			--type) type=${2:?}; shift 2 ;;
+			--size) size=${2:?}; shift 2 ;;
+			-*) die "unknown option: $1" ;;
+			*) arg=$1; shift ;;
+		esac
+	done
 
-devs=()
-if [ -n "$ARG" ]; then devs=("${ARG#/dev/}")
-else for d in /sys/block/mmcblk[0-9]*; do [ -e "$d" ] && devs+=("${d##*/}"); done; fi
-if [ ${#devs[@]} -eq 0 ]; then
-	echo "No /dev/mmcblk* device found."
-	echo "A card in a USB card reader does not expose CID/CSD (USB mass-storage bridge)."
-	exit 1
-fi
-rc=0
-for d in "${devs[@]}"; do
-	case $d in mmcblk[0-9]*[0-9]p[0-9]*|*boot[0-9]|*rpmb) continue ;; esac
-	s=/sys/block/$d/device
-	[ -d "$s" ] || { echo "sdinfo: $d is not an MMC/SD device" >&2; rc=1; continue; }
-	cid=$(read_sys "$s/cid"); csd=$(read_sys "$s/csd"); typ=$(read_sys "$s/type")
-	[ -n "$cid" ] && [ -n "$csd" ] || { echo "sdinfo: no CID/CSD in sysfs for $d" >&2; rc=1; continue; }
-	sectors=$(read_sys "/sys/block/$d/size")
-	decode "${typ:-SD}" "$cid" "$csd" "$(( ${sectors:-0} * 512 ))" "/dev/$d"
-	echo "  sysfs name: $(read_sys "$s/name")  manfid: $(read_sys "$s/manfid")  oemid: $(read_sys "$s/oemid")  serial: $(read_sys "$s/serial")  date: $(read_sys "$s/date")"
-done
-exit $rc
+	if [ -n "$cid" ] || [ -n "$csd" ]; then
+		if [ -z "$cid" ] || [ -z "$csd" ]; then die "--cid and --csd go together"; fi
+		decode "${type:-SD}" "$cid" "$csd" "${size:-0}" "given registers"
+		exit 0
+	fi
+
+	if [ -n "$arg" ]; then
+		devices=("${arg#/dev/}")
+	else
+		for sys in /sys/block/mmcblk[0-9]*; do [ -e "$sys" ] && devices+=("${sys##*/}"); done
+	fi
+	if [ ${#devices[@]} -eq 0 ]; then
+		die "no /dev/mmcblk* device found. A card in a USB card reader does not expose CID/CSD (USB mass-storage bridge)."
+	fi
+	for dev in "${devices[@]}"; do
+		decode_device "$dev" || rc=1
+	done
+	exit $rc
+}
+
+main "$@"
