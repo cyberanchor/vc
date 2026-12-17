@@ -79,6 +79,14 @@ run_ro() {   # run_ro OUTFILE CMD ARGS...   (stdout+stderr go to OUTFILE)
 	{ printf '$ %s %s\n' "$cmd" "$*"; "$cmd" "$@" 2>&1; printf '[exit %s]\n' "$?"; } >"$out"
 }
 
+# the report must never be written onto the disk being audited
+if src=$(findmnt -nvo SOURCE -T "$OUTROOT" 2>/dev/null) && [ -b "$src" ]; then
+	anc=$(lsblk -nrso NAME "$src" 2>/dev/null || true)
+	if grep -qx -- "$name" <<<"$anc"; then
+		die "$OUTROOT is on $dev itself: choose another place for the report with -o"
+	fi
+fi
+
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 REPORT=$OUTROOT/diskaudit-$name-$STAMP
 mkdir -p "$REPORT" || die "cannot create $REPORT"
