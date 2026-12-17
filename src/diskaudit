@@ -153,7 +153,9 @@ nvme)
 	run_ro "$REPORT/nvme-self-test-log.txt" nvme self-test-log "$ctrl"
 	: >"$REPORT/nvme-get-feature.txt"
 	for fid in 0x01 0x02 0x04 0x05 0x06 0x07 0x08 0x09 0x0b 0x0c; do
-		run_ro "$REPORT/.f" nvme get-feature "$ctrl" -f "$fid" -H; cat "$REPORT/.f" >>"$REPORT/nvme-get-feature.txt"
+		nsarg=()   # 0x05 (error recovery) is namespace-scoped: without a namespace ID controllers return Invalid Field
+		[ "$fid" = 0x05 ] && nsarg=(-n "$(cat "/sys/block/$name/nsid" 2>/dev/null || echo 1)")
+		run_ro "$REPORT/.f" nvme get-feature "$ctrl" -f "$fid" "${nsarg[@]}" -H; cat "$REPORT/.f" >>"$REPORT/nvme-get-feature.txt"
 	done; rm -f "$REPORT/.f"
 	f=$REPORT/nvme-smart-log.txt
 	if grep -q 'critical_warning' "$f"; then
