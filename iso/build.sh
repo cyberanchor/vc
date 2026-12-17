@@ -70,7 +70,6 @@ prepare_work() {
 main() {
 	local engine='' out=$ISO_DIR/out keep=0 fetch=1 img work name iso
 	local -a isos manifests
-	cd "$ISO_DIR"   # relative --out paths are taken relative to this directory
 	while [ $# -gt 0 ]; do
 		case $1 in
 			--engine) engine=${2:?--engine needs a value}; shift 2 ;;

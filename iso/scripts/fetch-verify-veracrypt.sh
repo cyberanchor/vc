@@ -38,7 +38,7 @@ main() {
 		-h|--help) usage; exit 0 ;;
 		-*) usage >&2; die "unknown option: $1" ;;
 	esac
-	outdir="${1:-$(dirname "$0")/../live-build/config/packages.chroot}"
+	outdir=$(readlink -m -- "${1:-$(dirname "$0")/../live-build/config/packages.chroot}")   # absolute: the script changes directory
 	work=$(mktemp -d); GNUPGHOME=$(mktemp -d); export GNUPGHOME; chmod 700 "$GNUPGHOME"
 	trap 'rm -rf "$work" "$GNUPGHOME"' EXIT
 	cd "$work"

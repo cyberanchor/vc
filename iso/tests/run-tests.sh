@@ -37,10 +37,11 @@ case ${1:-} in
 	-h|--help) usage; exit 0 ;;
 	"") usage >&2; exit 1 ;;
 esac
-cd "$ISO_DIR" || die "cannot enter $ISO_DIR"
+# relative ISO and LOGDIR arguments are taken relative to the caller's directory
 ISO=$(readlink -f "$1")
 [ -f "$ISO" ] || die "no such ISO: $1"
-LOGS=$(readlink -m "${2:-out/test-logs}")
+LOGS=$(readlink -m "${2:-$ISO_DIR/out/test-logs}")
+cd "$ISO_DIR" || die "cannot enter $ISO_DIR"
 ENGINE=${ENGINE:-$(command -v podman >/dev/null && echo podman || echo docker)}
 IMG=${VCNVME_QEMU_IMAGE:-vcnvme-live-qemu}
 WORK=${WORK:-$(mktemp -d /var/tmp/vcnvme-test.XXXXXX)}
