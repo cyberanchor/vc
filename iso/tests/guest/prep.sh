@@ -1,6 +1,8 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # Guest side of mkdisks.py: build the test disks. ext4 and NTFS stay MOUNTED on purpose;
 # the host kills the VM (SIGKILL) afterwards, which leaves a dirty ext4 journal and a dirty NTFS flag.
+# shellcheck source=common.sh
 . /root/t/common.sh
 set -x
 mkdir -p /mnt/e /mnt/n /mnt/x

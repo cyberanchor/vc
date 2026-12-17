@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012,SC2002  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails); cat file | cmd reads better in one-liners
 # 4g: f3write/f3read on a small fs; f3probe --destructive on a real small disk and on a fake-capacity disk (dm zero tail)
+# shellcheck source=common.sh
 . /root/t/common.sh
 d=$(dev F3FS0000001); mkfs.vfat -F 32 $d >/dev/null; mkdir -p /mnt/f3; mount $d /mnt/f3
 f3write /mnt/f3 2>&1 | tail -6; f3read /mnt/f3 2>&1 | tail -9 | tee /tmp/f3read.out; umount /mnt/f3

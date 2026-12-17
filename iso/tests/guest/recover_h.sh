@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4h: nwipe --autonuke --nogui --method=zero
+# shellcheck source=common.sh
 . /root/t/common.sh
 d=$(dev NWIPE0000001); sz=$(blockdev --getsize64 $d)
 dd if=/dev/urandom of=$d bs=1M count=$((sz/1048576)) status=none; cmp -s -n $sz $d /dev/zero && echo "ALREADY ZERO (bad)" || echo "disk holds random data before nwipe"

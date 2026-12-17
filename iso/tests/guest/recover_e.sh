@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4e: ddrescue on a device with unreadable sectors (dm error target)
+# shellcheck source=common.sh
 . /root/t/common.sh
 d=$(dev BADSRC00001); S=$(blockdev --getsz $d); B0=100000; BL=256
 dd if=/dev/urandom of=$d bs=1M count=128 status=none; sync

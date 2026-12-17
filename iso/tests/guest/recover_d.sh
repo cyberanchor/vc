@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4d: lost partition table (GPT and MBR), 3 partitions each: ext4 + NTFS + FAT -> testdisk / gpart
+# shellcheck source=common.sh
 . /root/t/common.sh
 mkparts() {  # mkparts DISK gpt|dos
 	local d=$1 lbl=$2

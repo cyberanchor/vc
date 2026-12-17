@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4a: SD card (sdhci-pci + sd-card): sdinfo, FAT32 + payload, delete + quick reformat, photorec
+# shellcheck source=common.sh
 . /root/t/common.sh
 sd=/dev/mmcblk0
 ls -l /dev/mmcblk0* 2>&1; sdinfo; sdinfo mmcblk0 >/tmp/sdinfo.out 2>&1; echo "sdinfo rc=$?"

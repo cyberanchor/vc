@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4c: ext deleted files -> ext4magic / extundelete. Three filesystem variants, because the tools predate some ext4 defaults.
+# shellcheck source=common.sh
 . /root/t/common.sh
 d=$(dev EXT4REC0001); mkdir -p /mnt/e
 anyok=0; summary=

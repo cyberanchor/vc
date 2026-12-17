@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4b: NTFS deleted files -> ntfsundelete
+# shellcheck source=common.sh
 . /root/t/common.sh
 d=$(dev NTFSREC0001); mkntfs -Q -q -L NTFSREC "$d"; mkdir -p /mnt/n; ntfs-3g "$d" /mnt/n
 cp $PAY/photo1.jpg $PAY/photo2.jpg $PAY/pic.png $PAY/doc.pdf $PAY/arch.zip /mnt/n/; sync; rm -f /mnt/n/*; sync; umount /mnt/n

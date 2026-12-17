@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012,SC2002  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails); cat file | cmd reads better in one-liners
 # 4i: smartctl/hdparm/nvme on SATA (AHCI ide-hd) and NVMe; diskaudit sanity
+# shellcheck source=common.sh
 . /root/t/common.sh
 s=$(dev SATADISK0001); echo "SATA disk: $s"; lsblk -o NAME,TRAN,MODEL,SERIAL $s
 smartctl -a $s 2>&1 | head -30 | tee /tmp/smart-sata.out; smartctl -a $s >/dev/null 2>&1; echo "smartctl rc=$?"

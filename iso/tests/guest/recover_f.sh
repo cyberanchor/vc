@@ -1,5 +1,7 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2015,SC2012  # test script: device paths come from lsblk and have no blanks; "A && res PASS || res FAIL" is the intended idiom (res never fails)
 # 4f: filesystems: mkfs + mount + write/read + fsck; LUKS2, VeraCrypt (2 ways), LVM, mdadm, BitLocker (no image)
+# shellcheck source=common.sh
 . /root/t/common.sh
 d=$(dev FSTEST000001); mkdir -p /mnt/f
 fscase() {   # fscase NAME MKFS-CMD MOUNT-CMD FSCK-CMD

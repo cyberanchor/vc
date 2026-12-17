@@ -8,7 +8,7 @@ for f in live/filesystem.squashfs live/initrd.img live/vmlinuz; do b=$(stat -c %
 file live/initrd.img 2>/dev/null | head -1 || true
 unsquashfs -s live/filesystem.squashfs | grep -E 'Compression|Block size|Filesystem size|Number of inodes' || true
 rm -rf sq; unsquashfs -d sq -f live/filesystem.squashfs var/lib/dpkg/status boot usr/lib/modules >/dev/null 2>&1 || true
-echo "kernel/initrd inside the squashfs /boot: $(ls sq/boot 2>/dev/null | wc -l) files (0 expected: config/rootfs/excludes)"
+echo "kernel/initrd inside the squashfs /boot: $(find sq/boot -mindepth 1 -maxdepth 1 2>/dev/null | wc -l) files (0 expected: config/rootfs/excludes)"
 echo "kernel modules (uncompressed tree): $(du -sm sq/usr/lib/modules 2>/dev/null | cut -f1) MiB"
 echo "installed packages: $(grep -c '^Package:' sq/var/lib/dpkg/status) (dpkg status), manifest lines: $(wc -l < live/filesystem.packages)"
 echo "20 largest packages by Installed-Size (KiB):"
