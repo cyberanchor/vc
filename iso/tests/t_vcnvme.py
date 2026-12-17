@@ -2,7 +2,7 @@
 """vcnvme regression (port of the original Russian-message tests t1/t2/t3 to the English tool).
 usage: t_vcnvme.py LOG    Live medium = ISO on a USB stick (usb-storage); NVMe 512M TESTNVME01; USB data disk USBDISK01;
 virtio disk BUSY01 (mounted); virtio disk ROTEST01 (set read-only)."""
-import sys, os, re, time
+import sys, os, re
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
 import vmtest as vm
 log = sys.argv[1]

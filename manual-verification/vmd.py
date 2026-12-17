@@ -3,7 +3,7 @@
 logs in as user/live, becomes root and then executes shell commands dropped as /t/q/N.cmd,
 writing the raw output to /t/q/N.out. Interactive prompts are handled by vcrun() in vmtests.py instead;
 this daemon is only used for exploration (help output, option checks)."""
-import sys, os, time, glob, pexpect
+import sys, os, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vct
 

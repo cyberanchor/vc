@@ -1,4 +1,4 @@
-import pexpect, sys, time
+import pexpect, time
 class Guest:
     def __init__(self, argv, log, timeout=600):
         self.log = open(log, 'w', buffering=1)

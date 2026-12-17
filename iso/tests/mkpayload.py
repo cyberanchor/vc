@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate deterministic sample files (JPEG, PNG, PDF, ZIP, text) for the recovery tests.
 usage: mkpayload.py OUTDIR   -> OUTDIR/{photo1.jpg,photo2.jpg,pic.png,doc.pdf,arch.zip,notes.txt} + SHA256SUMS"""
-import sys, os, random, zipfile, hashlib, io
+import sys, os, random, zipfile, hashlib
 from PIL import Image
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 rnd = random.Random(1234)
