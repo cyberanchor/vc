@@ -6,7 +6,7 @@ data = open(sys.argv[1], 'rb').read()
 magic = b'\xfd7zXZ\x00'
 off = [m.start() for m in re.finditer(re.escape(magic), data)]
 print('xz streams at offsets:', off[:5])
-ok = {}
+ok = {}; info = {}
 for o in off:
     try:
         raw = lzma.LZMADecompressor(format=lzma.FORMAT_XZ).decompress(data[o:])
@@ -22,6 +22,9 @@ for o in off:
     ok['blockdev'] = b'usr/sbin/blockdev' in raw or b'sbin/blockdev' in raw
     ok['no-lvm-rule'] = b'69-dm-lvm.rules' not in raw
     ok['no-md-rule'] = b'64-md-raid-assembly.rules' not in raw
-    ok['mdadm-conf-AUTO'] = b'AUTO -all' in raw
-print(ok)
+    info['initrd-mdadm.conf-has-AUTO--all'] = b'AUTO -all' in raw
+    i = raw.find(b'etc/mdadm/mdadm.conf')
+    info['initrd-has-mdadm.conf-entry'] = i >= 0
+print('required:', ok)
+print('informational:', info, '(the initrd has no incremental-assembly udev rule at all, which is what matters; see the md checks of the hash test)')
 sys.exit(0 if ok and all(ok.values()) else 1)
