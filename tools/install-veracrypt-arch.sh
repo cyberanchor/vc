@@ -184,8 +184,8 @@ install_binary() {
 
 uninstall() {
 	need_root --uninstall
-	if mount | grep -q veracrypt_aux_mnt; then
-		die "dismount all VeraCrypt volumes first (veracrypt -t -d)"
+	if grep -q veracrypt_aux_mnt /proc/mounts; then
+		die "unmount all VeraCrypt volumes first (veracrypt -t -u)"
 	fi
 	rm -f -- "$PREFIX/veracrypt"
 	info "removed $PREFIX/veracrypt"
