@@ -109,7 +109,7 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | 02-tools.log | 99 PASS |  | 99 |
 | 03-noharm-default.log | 10 PASS |  | 10 |
 | 03-noharm-forensic.log | 15 PASS |  | 15 |
-| 03-prep-disks.log | NO SUMMARY (test did not finish) |  |  |
+| 03-prep-disks.log | evidence log (no PASS/FAIL checks) |  |  |
 | 04a-recover.log | 3 PASS |  | 3 |
 | 04b-recover.log | 1 PASS |  | 1 |
 | 04c-recover.log | 2 PASS |  | 2 |
@@ -127,9 +127,9 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | 06-negative-recover.log | 2 PASS, 1 FAIL | a:photorec-sd-recovers-all | 3 |
 | 06-negative-tools.log | 0 PASS, 1 FAIL | tool:ddrescue | 1 |
 | 06-negative-vcnvme.log | 5 PASS, 1 FAIL | refuse-live-medium | 6 |
-| 07-initrd-patch.log | NO SUMMARY (test did not finish) |  |  |
-| 07-lint.log | NO SUMMARY (test did not finish) |  |  |
-| 07-size-report.log | NO SUMMARY (test did not finish) |  |  |
+| 07-initrd-patch.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-lint.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-size-report.log | evidence log (no PASS/FAIL checks) |  |  |
 
 ### 01-boot-bios-cd.log
 
