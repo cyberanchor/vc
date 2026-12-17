@@ -1,4 +1,12 @@
-# vcnvme-live
+# vc — vcnvme-live ISO and VeraCrypt manual
+
+This repository holds two things:
+
+- **vcnvme-live** (this README, repository root): the sources of a live ISO for disk work, described below.
+- **[manual/](manual/)**: a corrected VeraCrypt 1.26.31 on Linux manual, in Russian and English, where every
+  command was checked in a VM. See [VeraCrypt manual](#veracrypt-manual).
+
+## vcnvme-live
 
 A minimal Debian 13 (trixie) live ISO for **disk recovery, disk audit, secure erase and VeraCrypt**.
 It boots to a root console, has **no network at all**, and does not touch any attached disk unless
@@ -81,6 +89,18 @@ Erase commands destroy data irreversibly: `vcnvme` asks you to type the disk ser
 and [docs/nvme-secure-format.md](docs/nvme-secure-format.md) (NVMe sanitize/format and VeraCrypt background).
 Known limitations: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
+## VeraCrypt manual
+
+[manual/](manual/) holds a VeraCrypt 1.26.31 on Linux manual: building the console version, normal and hidden
+volumes, mounting, password and keyfile changes, header backups, TRIM, SATA and NVMe secure erase.
+
+- [veracrypt-manual.en.html](manual/veracrypt-manual.en.html) (English) and
+  [veracrypt-manual.ru.html](manual/veracrypt-manual.ru.html) (Russian).
+- [manual/CHANGES.md](manual/CHANGES.md) lists every correction against the original text; each one is a
+  separate commit in this repository's history.
+- The commands were run against the official VeraCrypt 1.26.31 console build in QEMU; harness and raw logs are
+  in [manual/tests/](manual/tests/). What could not be tested in a VM is listed in [manual/README.md](manual/README.md).
+
 ## Donate
 
 Support this project with Monero (XMR):
@@ -91,5 +111,6 @@ Support this project with Monero (XMR):
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The ISO contains software under many other licences (Debian packages: see
+MIT, see [LICENSE](LICENSE), except the manual text in [manual/](manual/), which is CC BY 4.0
+([manual/LICENSE](manual/LICENSE)); the scripts under manual/tests/ are MIT. The ISO contains software under many other licences (Debian packages: see
 `/usr/share/doc/*/copyright` on the image; VeraCrypt: Apache-2.0 / TrueCrypt License 3.0).
