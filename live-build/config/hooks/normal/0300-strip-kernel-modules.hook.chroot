@@ -17,13 +17,41 @@ if ! grep -qE '^CONFIG_(FB_EFI|FB_SIMPLE|DRM_SIMPLEDRM)=y' "$cfg"; then
 fi
 m=/lib/modules/$ver/kernel
 du -sk "$m" | sed 's/^/modules before (KiB): /'
-for d in drivers/gpu sound drivers/media drivers/net net/wireless net/bluetooth drivers/bluetooth drivers/infiniband \
+# drivers/gpu: keep only the DRM core (drm.ko). i2c-hid (laptop touchpads and some
+# internal keyboards) and thinkpad_acpi depend on it; everything else under gpu/ goes.
+if [ -d "$m/drivers/gpu" ]; then
+	find "$m/drivers/gpu" -type f ! -path "$m/drivers/gpu/drm/drm.ko*" -delete
+	find "$m/drivers/gpu" -type d -empty -delete
+	ls "$m"/drivers/gpu/drm/drm.ko* >/dev/null || { echo "ASSERT FAILED: drm.ko not kept" >&2; exit 1; }
+	echo "removed drivers/gpu except drm/drm.ko"
+fi
+for d in sound drivers/media drivers/net net/wireless net/bluetooth drivers/bluetooth drivers/infiniband \
          drivers/iio drivers/isdn drivers/nfc net/can drivers/net/can drivers/net/hamradio net/ax25 drivers/staging \
          drivers/video/backlight drivers/leds drivers/hwmon/ drivers/watchdog; do
 	[ -d "$m/$d" ] && { rm -rf "${m:?}/${d:?}"; echo "removed $d"; }
 done
 du -sk "$m" | sed 's/^/modules after (KiB): /'
 depmod -a "$ver"
+# No module that matters for disks, input or filesystems may lose a dependency:
+# depmod silently drops missing ones and the module then fails at load time.
+modinfo_missing() {
+	find "$m" -name '*.ko*' | sed 's#.*/##; s#\.ko.*##; s#-#_#g' | sort -u > /tmp/have.txt
+	for f in $(find "$@" -name '*.ko*' 2>/dev/null); do
+		for dep in $(modinfo -F depends "$f" | tr ',' ' '); do
+			dep=$(echo "$dep" | tr '-' '_')
+			grep -qx "$dep" /tmp/have.txt || echo "${f#$m/} -> $dep"
+		done
+	done
+	rm -f /tmp/have.txt
+}
+broken=$(cd "$m" && modinfo_missing drivers/ata drivers/block drivers/md drivers/mmc drivers/memstick drivers/misc/cardreader \
+	drivers/nvme/host drivers/scsi/*.ko* drivers/scsi/device_handler drivers/usb/host drivers/usb/storage drivers/usb/core \
+	drivers/hid/*.ko* drivers/hid/i2c-hid drivers/hid/usbhid drivers/input/keyboard drivers/input/mouse drivers/input/serio \
+	drivers/i2c drivers/pinctrl drivers/mfd drivers/pci drivers/thunderbolt drivers/virtio fs crypto lib | grep -vE '^drivers/nvme/host/nvme-rdma|^drivers/hid/hid-(mcp2221|picolcd|playstation|prodikeys)' || true)
+if [ -n "$broken" ]; then
+	echo "ASSERT FAILED: kept modules lost a dependency:" >&2; echo "$broken" >&2; exit 1
+fi
+echo "dependency check of storage/input/fs modules: OK"
 echo "--- storage/input modules still present:"
 for mod in nvme ahci usb-storage uas sdhci-pci rtsx_pci_sdmmc rtsx_usb_sdmmc dm-crypt md-mod ext4 xfs btrfs ntfs3 exfat vmd thunderbolt hid-generic virtio_blk; do
 	f=$(find "$m" -name "$mod.ko*" | head -n1); echo "$mod: ${f:-MISSING (may be built in)}"

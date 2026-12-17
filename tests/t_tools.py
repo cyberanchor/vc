@@ -63,4 +63,7 @@ g.check('absent:python3,sudo,curl,wget,ssh,gpg,nmcli,ip,nft,wpa', 'PRESENT' not 
 g.note('perl is present: perl-base is an Essential Debian package (dpkg depends on it); not removed')
 out = g.run('for m in ntfs3 exfat f2fs hfsplus udf xfs btrfs jfs ext4 vfat nvme usb_storage uas sdhci_pci sdhci rtsx_pci_sdmmc rtsx_usb_sdmmc mmc_block dm_crypt md_mod raid1 vmd thunderbolt xhci_pci ahci virtio_blk hid_generic isofs squashfs overlay; do if modprobe -n -v $m >/tmp/m.out 2>&1; then echo "OK $m $(head -1 /tmp/m.out | cut -c1-90)"; else echo "MISSING $m"; fi; done')
 g.check('kernel-modules-for-storage-input-fs-present', 'MISSING' not in out, ' '.join(re.findall(r'MISSING \S+', out)))
+# laptop input: really load the modules (modprobe -n cannot see a dependency that depmod dropped)
+out = g.run('for m in i2c_hid_acpi hid_multitouch usbhid; do modprobe $m 2>&1 || echo "LOADFAIL $m"; done; lsmod | grep -cE "^(i2c_hid_acpi|hid_multitouch|usbhid) "')
+g.check('laptop-input-modules-load(i2c-hid,hid-multitouch,usbhid)', 'LOADFAIL' not in out and out.strip().splitlines()[-1].strip() == '3', out.strip())
 g.close(); sys.exit(0 if g.summary() else 1)
