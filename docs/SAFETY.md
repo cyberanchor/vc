@@ -47,7 +47,7 @@ Consequences:
 ## 4. What is removed from the image (and what that costs)
 
 No network or wireless/ethernet/Bluetooth kernel modules, no firmware (Wi-Fi/GPU/NIC firmware: nothing on the ISO needs it;
-storage controllers that need firmware blobs, e.g. some Fibre Channel HBAs, will not work), no GPU/sound/media drivers
+storage controllers that need firmware blobs, e.g. some Fibre Channel HBAs, will not work), no GPU drivers (only the DRM core drm.ko stays: i2c-hid needs it), no sound/media drivers
 (the console runs on the built-in EFI/VGA framebuffer), no Python/gnupg/curl/wget/sudo, no `user` account, no locales other
 than `C.UTF-8`, no man pages and no `/usr/share/doc` except the `copyright` files, no udev hwdb (vendor names for
 `lsusb`-style lookups come from `usb.ids`/`pci.ids`), VeraCrypt translations other than English.
