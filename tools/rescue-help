@@ -1,86 +1,119 @@
 #!/usr/bin/env bash
 # rescue-help - list the tools on this live system, grouped by category, one example each.
 #
-# Usage: rescue-help [CATEGORY]   (no argument: everything)
-#   categories: image recover audit erase fs shell ours
+# One self-contained script: it only prints text and touches nothing.
+#
+# Usage and categories: rescue-help --help
+#
+# Exit codes:
+#   0  success
+#   1  unknown option
 set -uo pipefail
-VERSION=1.0.0
-[ "${1:-}" = --version ] && { echo "rescue-help $VERSION"; exit 0; }
-case ${1:-} in -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
-want=${1:-all}
-sec() { [ "$want" = all ] || [ "$want" = "$1" ]; }
-h() { printf '\n== %s ==\n' "$1"; }
-e() { printf '  %-18s %s\n' "$1" "$2"; }
 
-if sec ours; then h "OUR HELPERS (see also: cat /etc/motd)"
-e vcnvme            "vcnvme list | vcnvme erase nvme0n1 | vcnvme create nvme0n1"
-e diskaudit         "diskaudit /dev/sda -o /tmp          (read-only health report)"
-e sdinfo            "sdinfo mmcblk0                      (SD/eMMC CID/CSD decode)"
-e disk-rw           "disk-rw /dev/sdb                    (lift forensic read-only for one disk)"
+readonly PROG=rescue-help
+readonly VERSION=1.1.0
+
+die() { printf '%s: %s\n' "$PROG" "$*" >&2; exit 1; }
+
+usage() {
+	cat <<'EOF'
+rescue-help - list the tools on this live system, grouped by category, one example each.
+
+Usage: rescue-help [CATEGORY]   (no argument: everything)
+       rescue-help --help | --version
+  categories: image recover audit erase fs shell ours
+EOF
+}
+
+case ${1:-} in
+	-h|--help) usage; exit 0 ;;
+	--version) echo "$PROG $VERSION"; exit 0 ;;
+	-*) die "unknown option: $1" ;;
+esac
+WANT=${1:-all}
+
+# section_wanted NAME: true when the whole list or this category was asked for
+section_wanted() { [ "$WANT" = all ] || [ "$WANT" = "$1" ]; }
+# heading TITLE / entry TOOL EXAMPLE: output helpers
+heading() { printf '\n== %s ==\n' "$1"; }
+entry() { printf '  %-18s %s\n' "$1" "$2"; }
+
+if section_wanted ours; then
+	heading "OUR HELPERS (see also: cat /etc/motd)"
+	entry vcnvme            "vcnvme list | vcnvme erase nvme0n1 | vcnvme create nvme0n1"
+	entry diskaudit         "diskaudit /dev/sda -o /tmp          (read-only health report)"
+	entry sdinfo            "sdinfo mmcblk0                      (SD/eMMC CID/CSD decode)"
+	entry disk-rw           "disk-rw /dev/sdb                    (lift forensic read-only for one disk)"
 fi
-if sec image; then h "IMAGING / RESCUE"
-e ddrescue          "ddrescue -d -r3 /dev/sdb img.raw map.txt"
-e dc3dd/dcfldd      "dc3dd if=/dev/sdb of=img.raw hash=sha256 log=log.txt"
-e safecopy          "safecopy /dev/sdb img.raw"
-e myrescue          "myrescue -h"
-e pv                "pv /dev/sdb > img.raw"
-e partclone         "partclone.ext4 -c -s /dev/sdb1 -o p1.img"
-e fsarchiver        "fsarchiver savefs p1.fsa /dev/sdb1"
-e ewf-tools         "ewfacquire /dev/sdb   |  ewfverify image.E01"
+if section_wanted image; then
+	heading "IMAGING / RESCUE"
+	entry ddrescue          "ddrescue -d -r3 /dev/sdb img.raw map.txt"
+	entry dc3dd/dcfldd      "dc3dd if=/dev/sdb of=img.raw hash=sha256 log=log.txt"
+	entry safecopy          "safecopy /dev/sdb img.raw"
+	entry myrescue          "myrescue -h"
+	entry pv                "pv /dev/sdb > img.raw"
+	entry partclone         "partclone.ext4 -c -s /dev/sdb1 -o p1.img"
+	entry fsarchiver        "fsarchiver savefs p1.fsa /dev/sdb1"
+	entry ewf-tools         "ewfacquire /dev/sdb   |  ewfverify image.E01"
 fi
-if sec recover; then h "FILE / PARTITION RECOVERY"
-e testdisk          "testdisk /list /dev/sdb      (interactive: testdisk /dev/sdb)"
-e photorec          "photorec /d out/ /cmd img.raw search"
-e fidentify         "fidentify /mnt/dir"
-e foremost          "foremost -i img.raw -o out/"
-e scalpel           "scalpel -o out/ img.raw"
-e magicrescue       "magicrescue -r jpeg-jfif -d out/ /dev/sdb1"
-e recoverjpeg       "recoverjpeg -d out/ img.raw"
-e ext4magic         "ext4magic /dev/sdb1 -f / -r -d out/"
-e extundelete       "extundelete /dev/sdb1 --restore-all"
-e ntfsundelete      "ntfsundelete /dev/sdb1 -u -m '*.doc'"
-e gpart             "gpart /dev/sdb               (guess lost partition table)"
-e sleuthkit         "fls -r /dev/sdb1 | icat /dev/sdb1 INODE > file"
+if section_wanted recover; then
+	heading "FILE / PARTITION RECOVERY"
+	entry testdisk          "testdisk /list /dev/sdb      (interactive: testdisk /dev/sdb)"
+	entry photorec          "photorec /d out/ /cmd img.raw search"
+	entry fidentify         "fidentify /mnt/dir"
+	entry foremost          "foremost -i img.raw -o out/"
+	entry scalpel           "scalpel -o out/ img.raw"
+	entry magicrescue       "magicrescue -r jpeg-jfif -d out/ /dev/sdb1"
+	entry recoverjpeg       "recoverjpeg -d out/ img.raw"
+	entry ext4magic         "ext4magic /dev/sdb1 -f / -r -d out/"
+	entry extundelete       "extundelete /dev/sdb1 --restore-all"
+	entry ntfsundelete      "ntfsundelete /dev/sdb1 -u -m '*.doc'"
+	entry gpart             "gpart /dev/sdb               (guess lost partition table)"
+	entry sleuthkit         "fls -r /dev/sdb1 | icat /dev/sdb1 INODE > file"
 fi
-if sec audit; then h "AUDIT / DIAGNOSTICS"
-e smartctl          "smartctl -x /dev/sda"
-e nvme              "nvme smart-log /dev/nvme0"
-e hdparm/sdparm     "hdparm -I /dev/sda | sdparm -a /dev/sda"
-e sg3-utils         "sg_inq /dev/sda | sg_readcap -l /dev/sda"
-e lsscsi/lsblk      "lsscsi -t | lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RO"
-e mmc-utils         "mmc extcsd read /dev/mmcblk0"
-e f3                "f3write /mnt/x && f3read /mnt/x    (fake capacity test)"
-e fio/ioping        "ioping -c 5 /dev/sda | fio --name=r --filename=/dev/sda --readonly --rw=read --bs=1M --runtime=10 --time_based"
-e disktype          "disktype /dev/sdb"
-e dmidecode/lspci   "dmidecode -t system | lspci -nnk | lsusb -t"
-e badblocks         "badblocks -sv /dev/sdb         (read-only scan)"
-e xxd/hexedit       "xxd -l 512 /dev/sdb | hexedit /dev/sdb"
+if section_wanted audit; then
+	heading "AUDIT / DIAGNOSTICS"
+	entry smartctl          "smartctl -x /dev/sda"
+	entry nvme              "nvme smart-log /dev/nvme0"
+	entry hdparm/sdparm     "hdparm -I /dev/sda | sdparm -a /dev/sda"
+	entry sg3-utils         "sg_inq /dev/sda | sg_readcap -l /dev/sda"
+	entry lsscsi/lsblk      "lsscsi -t | lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RO"
+	entry mmc-utils         "mmc extcsd read /dev/mmcblk0"
+	entry f3                "f3write /mnt/x && f3read /mnt/x    (fake capacity test)"
+	entry fio/ioping        "ioping -c 5 /dev/sda | fio --name=r --filename=/dev/sda --readonly --rw=read --bs=1M --runtime=10 --time_based"
+	entry disktype          "disktype /dev/sdb"
+	entry dmidecode/lspci   "dmidecode -t system | lspci -nnk | lsusb -t"
+	entry badblocks         "badblocks -sv /dev/sdb         (read-only scan)"
+	entry xxd/hexedit       "xxd -l 512 /dev/sdb | hexedit /dev/sdb"
 fi
-if sec erase; then h "SECURE ERASE (DESTROYS DATA)"
-e vcnvme            "vcnvme erase nvme0n1          (auto: sanitize / format / discard)"
-e nwipe             "nwipe --autonuke --nogui --method=zero /dev/sdb"
-e hdparm            "hdparm --security-erase PASS /dev/sdb   (ATA; see docs)"
-e blkdiscard        "blkdiscard -s /dev/sdb (secure) | blkdiscard /dev/sdb"
-e sg_format/sanit.  "sg_format --format /dev/sdb | sg_sanitize --block /dev/sdb"
+if section_wanted erase; then
+	heading "SECURE ERASE (DESTROYS DATA)"
+	entry vcnvme            "vcnvme erase nvme0n1          (auto: sanitize / format / discard)"
+	entry nwipe             "nwipe --autonuke --nogui --method=zero /dev/sdb"
+	entry hdparm            "hdparm --security-erase PASS /dev/sdb   (ATA; see docs)"
+	entry blkdiscard        "blkdiscard -s /dev/sdb (secure) | blkdiscard /dev/sdb"
+	entry sg_format/sanit.  "sg_format --format /dev/sdb | sg_sanitize --block /dev/sdb"
 fi
-if sec fs; then h "FILESYSTEMS AND CONTAINERS"
-e ntfs-3g           "ntfsfix /dev/sdb1 | ntfsinfo -m /dev/sdb1 | ntfsclone -s -o img /dev/sdb1"
-e exfat/fat         "fsck.exfat /dev/sdb1 | fsck.vfat -n /dev/sdb1 | mdir -i /dev/sdb1"
-e ext/xfs/btrfs/f2fs "e2fsck -n /dev/sdb1 | xfs_repair -n | btrfs check --readonly | fsck.f2fs"
-e jfs/hfs+/udf      "jfs_fsck -n | fsck.hfsplus -n | udfinfo"
-e apfs              "apfsck /dev/sdb2"
-e lvm/mdadm         "vgscan; lvm activation: vgchange -ay (read-write!) | mdadm --assemble --readonly --scan"
-e cryptsetup        "cryptsetup open /dev/sdb1 x   | --type bitlk | --type tcrypt --veracrypt"
-e dislocker         "dislocker -V /dev/sdb1 -u -- /mnt/bl   (BitLocker)"
-e veracrypt         "veracrypt -t /dev/sdb1 /mnt/vc"
-e kpartx/parted     "kpartx -l img.raw | parted /dev/sdb print | sgdisk -p | fdisk -l"
-e chntpw            "chntpw -l /mnt/windows/Windows/System32/config/SAM"
-e "mount (ro)" "mount -o ro,noload /dev/sdb1 /mnt/x   (ext4: noload = no journal replay)"
+if section_wanted fs; then
+	heading "FILESYSTEMS AND CONTAINERS"
+	entry ntfs-3g           "ntfsfix /dev/sdb1 | ntfsinfo -m /dev/sdb1 | ntfsclone -s -o img /dev/sdb1"
+	entry exfat/fat         "fsck.exfat /dev/sdb1 | fsck.vfat -n /dev/sdb1 | mdir -i /dev/sdb1"
+	entry ext/xfs/btrfs/f2fs "e2fsck -n /dev/sdb1 | xfs_repair -n | btrfs check --readonly | fsck.f2fs"
+	entry jfs/hfs+/udf      "jfs_fsck -n | fsck.hfsplus -n | udfinfo"
+	entry apfs              "apfsck /dev/sdb2"
+	entry lvm/mdadm         "vgscan; lvm activation: vgchange -ay (read-write!) | mdadm --assemble --readonly --scan"
+	entry cryptsetup        "cryptsetup open /dev/sdb1 x   | --type bitlk | --type tcrypt --veracrypt"
+	entry dislocker         "dislocker -V /dev/sdb1 -u -- /mnt/bl   (BitLocker)"
+	entry veracrypt         "veracrypt -t /dev/sdb1 /mnt/vc"
+	entry kpartx/parted     "kpartx -l img.raw | parted /dev/sdb print | sgdisk -p | fdisk -l"
+	entry chntpw            "chntpw -l /mnt/windows/Windows/System32/config/SAM"
+	entry "mount (ro)" "mount -o ro,noload /dev/sdb1 /mnt/x   (ext4: noload = no journal replay)"
 fi
-if sec shell; then h "SHELL UTILITIES"
-e mc/ncdu/tmux      "mc | ncdu /mnt | tmux"
-e rsync             "rsync -aHAX --info=progress2 /mnt/x/ /mnt/y/"
-e zstd/xz           "zstd -T0 img.raw | xz -9 file"
-e editors           "nano | vim.tiny | less"
+if section_wanted shell; then
+	heading "SHELL UTILITIES"
+	entry mc/ncdu/tmux      "mc | ncdu /mnt | tmux"
+	entry rsync             "rsync -aHAX --info=progress2 /mnt/x/ /mnt/y/"
+	entry zstd/xz           "zstd -T0 img.raw | xz -9 file"
+	entry editors           "nano | vim.tiny | less"
 fi
 echo
