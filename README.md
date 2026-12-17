@@ -41,7 +41,7 @@ The menu waits 3 seconds. Every entry names the medium (`live-media=/dev/disk/by
 
 1. Write the ISO to a USB stick: `dd if=vcnvme-live-1.0.0-amd64.iso of=/dev/sdX bs=4M conv=fsync status=progress`
    (check the device twice) or attach it as a CD/virtual medium.
-2. Boot it. You get a root shell on tty1 within seconds. `rescue-help` lists the tools.
+2. Boot it. You get a root shell on tty1 (about 13-19 s in QEMU/KVM). `rescue-help` lists the tools.
 3. Typical jobs:
    - Health report: `diskaudit /dev/sda -o /tmp`
    - Rescue a failing disk: `ddrescue -d -r3 /dev/sdb /mnt/big/img.raw /mnt/big/map.txt`
@@ -66,6 +66,7 @@ Details: [docs/BUILDING.md](docs/BUILDING.md). The VeraCrypt `.deb` is never com
 real boot paths (SeaBIOS CD and USB, OVMF, Secure Boot), every tool, a do-no-harm hash test (disks with dirty
 ext4 journal, dirty NTFS, swap, LVM, md RAID1, LUKS2, VeraCrypt, NVMe, SD must be bit-identical after boot),
 recovery scenarios and a vcnvme regression. Results and logs: [docs/TESTING.md](docs/TESTING.md).
+Size of the 1.0.0 ISO: 173 MiB (the previous all-in-one ISO was 423 MiB): squashfs 122.5 MiB, initrd 24.7 MiB, kernel 11.6 MiB.
 
 ## Verify the ISO
 
