@@ -50,8 +50,8 @@ out = r('vcnvme erase nvme0n1 --method bogus; echo rc=$?'); check('bogus-method'
 out = r('head -c 11 /dev/nvme0n1; echo'); check('marker-intact-after-refusals', 'MARKER-NVME' in out)
 # --- erase auto ---
 note('CMD: erase auto')
-c.sendline('vcnvme erase nvme0n1; echo rc=$?'); ex(CONF); c.sendline('TESTNVME01'); ex(r'VCP> $', 600)
-out = c.before; check('erase-auto-format', 'erase done (format)' in out and 'rc=0' in out and '--force' in out and 'ALL DATA ON THIS DISK WILL BE DESTROYED' in out)
+c.sendline('vcnvme erase nvme0n1; echo rc=$?'); ex(CONF); pre = c.before; c.sendline('TESTNVME01'); ex(r'VCP> $', 600)
+out = c.before; check('erase-auto-format', 'erase done (format)' in out and 'rc=0' in out and '--force' in out and 'ALL DATA ON THIS DISK WILL BE DESTROYED' in pre and 'TESTNVME01' in pre, 'warning+serial shown before the prompt: %s' % ('ALL DATA' in pre))
 out = r('head -c 11 /dev/nvme0n1 | od -An -c'); check('erase-marker-gone', 'M   A   R' not in out)
 # --- create ---
 note('CMD: create')
@@ -115,18 +115,21 @@ mount(PW3, name='pw3-ok'); r('vcnvme umount; echo rc=$?')
 out = r('vcnvme passwd nvme0n1 --keyfile /nonexistent; echo rc=$?'); check('passwd-missing-keyfile', 'no such keyfile' in out and 'rc=1' in out)
 # --- wizard ---
 note('CMD: wizard')
+acc = []
+def exa(p, t=120):
+    k = ex(p, t); acc.append(c.before); return k
 c.sendline('vcnvme; echo rc=$?')
-ex(r'Which disk to use[^\r\n]*\? '); c.sendline('nvme0n1'); ex(CONF); c.sendline('TESTNVME01')
-ex(r'1/3[^\r\n]*\[y/N\] '); c.sendline('y')
-ex(r'2/3[^\r\n]*\[y/N\] ', 900); c.sendline('y')
-ex(r'Keyfile \(path[^\r\n]*: '); c.sendline('')
-ex(r'PIM \(Enter[^\r\n]*: '); c.sendline('')
-k = ex([CONF, r'New password: '])
-if k == 0: note('UNEXPECTED second confirmation'); c.sendline('TESTNVME01'); ex(r'New password: ')
-c.sendline(PW4); ex(r'Repeat password: '); c.sendline(PW4)
-ex(r'3/3[^\r\n]*\[y/N\] ', 1800); c.sendline('y')
-ex(r'Password: '); c.sendline(PW4); ex(r'VCP> $', 600); out = c.before
-check('wizard', 'mounted: /mnt/vault' in out and 'rc=0' in out and 'erase done' in out and k == 1)
+exa(r'Which disk to use[^\r\n]*\? '); c.sendline('nvme0n1'); exa(CONF); c.sendline('TESTNVME01')
+exa(r'1/3[^\r\n]*\[y/N\] '); c.sendline('y')
+exa(r'2/3[^\r\n]*\[y/N\] ', 900); c.sendline('y')
+exa(r'Keyfile \(path[^\r\n]*: '); c.sendline('')
+exa(r'PIM \(Enter[^\r\n]*: '); c.sendline('')
+k = exa([CONF, r'New password: '])
+if k == 0: note('UNEXPECTED second confirmation'); c.sendline('TESTNVME01'); exa(r'New password: ')
+c.sendline(PW4); exa(r'Repeat password: '); c.sendline(PW4)
+exa(r'3/3[^\r\n]*\[y/N\] ', 1800); c.sendline('y')
+exa(r'Password: '); c.sendline(PW4); exa(r'VCP> $', 600); out = ''.join(acc)
+check('wizard', 'mounted: /mnt/vault' in out and 'rc=0' in out and 'erase done' in out and 'volume created' in out and k == 1, 'one confirmation only: %s' % (k == 1))
 out = r('ls -A /mnt/vault; vcnvme status; vcnvme umount; echo rc=$?'); check('wizard-umount', 'rc=0' in out and 'lost+found' in out)
 mount(PW4, kf=False, pim='', name='wizard-volume-remount'); r('vcnvme umount; echo rc=$?')
 # --- USB (non-NVMe) path ---
