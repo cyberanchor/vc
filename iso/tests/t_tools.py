@@ -2,9 +2,8 @@
 """Every tool: command -v + a smoke run (version/--help) with a sane exit code. usage: t_tools.py LOG"""
 import sys, os, re
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
-import vct, qlib
+import vmtest as vm
 log = sys.argv[1]
-W = '/w'
 # (binary, smoke command, allowed exit codes). Non-zero codes are the tool's own convention for "usage/--help shown".
 T = [
  # imaging / rescue
@@ -43,9 +42,7 @@ T = [
  ('vcnvme', 'vcnvme --version', (0,)), ('diskaudit', 'diskaudit --version', (0,)), ('sdinfo', 'sdinfo --version', (0,)),
  ('rescue-help', 'rescue-help --version', (0,)), ('disk-rw', 'disk-rw --version', (0,)),
 ]
-a = qlib.base(mem=2048) + qlib.direct(W + '/vmlinuz', W + '/initrd.img', open(W + '/cmdline.default').read().strip() + ' console=ttyS0,115200') \
-    + qlib.usbbus() + qlib.usb(W + '/iso.iso', 'live', 'LIVESTICK1', ro=True)
-g = vct.Guest(a, log); g.wait_shell(900)
+g = vm.Guest(vm.live_direct(mem=2048), log); g.wait_shell(900)
 names = ' '.join(t[0] for t in T)
 out = g.run('for t in %s; do p=$(command -v $t) && echo "FOUND $t $p" || echo "MISSING $t"; done' % names)
 found = set(re.findall(r'^FOUND (\S+)', out, re.M))

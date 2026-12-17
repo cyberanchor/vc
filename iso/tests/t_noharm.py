@@ -3,31 +3,25 @@
 Boots the ISO's real kernel command line of that entry with 10 attached disks, waits >=120 s, inspects every disk
 with lsblk/blkid/diskaudit, powers off, compares sha256 of every image before/after.
 'poison' = negative control: the guest writes one sector to the FAT32 disk, the comparison must notice."""
-import sys, os, time, hashlib, re
+import sys, os, time, re
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
-import vct, qlib
+import vmtest as vm
 entry, log = sys.argv[1:3]
 poison = len(sys.argv) > 3 and sys.argv[3] == 'poison'
-W = '/w'; D = W + '/disks'
+D = vm.W + '/disks'
 imgs = {'ext4d': 'EXT4DIRTY1', 'ntfsd': 'NTFSDIRTY1', 'fat32': 'FAT32DISK1', 'swap': 'SWAPDISK01', 'lvm': 'LVMDISK001',
         'md1': 'MDDISK0001', 'md2': 'MDDISK0002', 'luks': 'LUKSDISK001', 'vc': 'VCDISK00001', 'nvme': 'NVMEDISK001', 'sd': 'SDCARD'}
 scratch = {'rw1': 'RWSCRATCH1', 'ro2': 'ROSCRATCH2'}
 for n in scratch:
-    os.system('rm -f %s/%s.img; truncate -s 32M %s/%s.img' % (D, n, D, n))
-def sha(p):
-    h = hashlib.sha256()
-    with open(p, 'rb') as f:
-        for b in iter(lambda: f.read(1 << 22), b''): h.update(b)
-    return h.hexdigest()
-before = {n: sha('%s/%s.img' % (D, n)) for n in list(imgs) + list(scratch)}
-cmd = open('%s/cmdline.%s' % (W, entry)).read().strip() + ' console=ttyS0,115200'
-a = qlib.base(mem=3072, mon=W + '/mon-noharm.sock') + qlib.direct(W + '/vmlinuz', W + '/initrd.img', cmd) + qlib.usbbus() + qlib.usb(W + '/iso.iso', 'live', 'LIVESTICK1', ro=True)
+    vm.make_image('%s/%s.img' % (D, n), 32)
+before = {n: vm.sha256_file('%s/%s.img' % (D, n)) for n in list(imgs) + list(scratch)}
+a = vm.live_direct(entry=entry, mon=vm.W + '/mon-noharm.sock')
 for n, ser in imgs.items():
-    if n == 'nvme': a += qlib.nvme(D + '/nvme.img', 'nv0', ser)
-    elif n == 'sd': a += qlib.sdcard(D + '/sd.img', 'sd0')
-    else: a += qlib.virtio('%s/%s.img' % (D, n), n, ser)
-for n, ser in scratch.items(): a += qlib.virtio('%s/%s.img' % (D, n), n, ser)
-g = vct.Guest(a, log)
+    if n == 'nvme': a += vm.nvme(D + '/nvme.img', 'nv0', ser)
+    elif n == 'sd': a += vm.sdcard(D + '/sd.img', 'sd0')
+    else: a += vm.virtio('%s/%s.img' % (D, n), n, ser)
+for n, ser in scratch.items(): a += vm.virtio('%s/%s.img' % (D, n), n, ser)
+g = vm.Guest(a, log)
 g.wait_shell(900)
 t0 = time.time()
 out = g.run('cat /proc/cmdline')
@@ -79,7 +73,7 @@ if entry == 'forensic':
     out = g.run('vcnvme erase $(lsblk -dno NAME,SERIAL | awk \'$2=="ROSCRATCH2"{print $1}\'); echo rc=$?')
     g.check('vcnvme-refuses-readonly-disk', 'read-only' in out and 'disk-rw' in out and 'rc=1' in out, out.strip()[:250])
 g.close()
-after = {n: sha('%s/%s.img' % (D, n)) for n in list(imgs) + list(scratch)}
+after = {n: vm.sha256_file('%s/%s.img' % (D, n)) for n in list(imgs) + list(scratch)}
 changed = [n for n in before if before[n] != after[n]]
 g.log = open(log, 'a'); g.note('sha256 before/after:\n' + '\n'.join('%-6s %s %s %s' % (n, before[n][:16], after[n][:16], 'SAME' if before[n] == after[n] else 'CHANGED') for n in before))
 if poison:

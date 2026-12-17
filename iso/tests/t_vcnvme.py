@@ -4,21 +4,20 @@ usage: t_vcnvme.py LOG    Live medium = ISO on a USB stick (usb-storage); NVMe 5
 virtio disk BUSY01 (mounted); virtio disk ROTEST01 (set read-only)."""
 import sys, os, re, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
-import vct, qlib
+import vmtest as vm
 log = sys.argv[1]
-W = '/w'; D = W + '/vdisks'; os.makedirs(D, exist_ok=True)
+D = vm.W + '/vdisks'; os.makedirs(D, exist_ok=True)
 for n, mb in (('nvme', 512), ('usb', 256), ('busy', 128), ('ro', 64)):
-    os.system('rm -f %s/%s.img; truncate -s %dM %s/%s.img' % (D, n, mb, D, n))
-a = qlib.base(mem=4096) + qlib.direct(W + '/vmlinuz', W + '/initrd.img', open(W + '/cmdline.default').read().strip() + ' console=ttyS0,115200') \
-    + qlib.usbbus() + qlib.usb(W + '/iso.iso', 'live', 'LIVESTICK1', ro=True) + qlib.usb(D + '/usb.img', 'u2', 'USBDISK01') \
-    + qlib.virtio(D + '/busy.img', 'b0', 'BUSY01') + qlib.virtio(D + '/ro.img', 'r0', 'ROTEST01') + qlib.nvme(D + '/nvme.img', 'nv0', 'TESTNVME01')
-g = vct.Guest(a, log); g.wait_shell(900)
+    vm.make_image('%s/%s.img' % (D, n), mb)
+a = vm.live_direct(mem=4096) + vm.usb(D + '/usb.img', 'u2', 'USBDISK01') \
+    + vm.virtio(D + '/busy.img', 'b0', 'BUSY01') + vm.virtio(D + '/ro.img', 'r0', 'ROTEST01') + vm.nvme(D + '/nvme.img', 'nv0', 'TESTNVME01')
+g = vm.Guest(a, log); g.wait_shell(900)
 c = g.c; r = g.run; check = g.check; note = g.note
 def ex(p, t=120): return c.expect(p, timeout=t)
 CONF = r'to confirm: '
 PW = 'Correct-Horse-Battery-Staple-2026'; PW2 = 'Another-Long-Passphrase-For-Test-2'; PW3 = 'Third-Passphrase-Without-Prompt-3'; PW4 = 'Wizard-Passphrase-Only-No-Keyfile'
 out = r('vcnvme --version; vcnvme --help | head -3; vcnvme --help | tail -2')
-check('version-1.1.0', 'vcnvme 1.1.0' in out and 'set -euo' not in out)
+check('version-1.2.0', 'vcnvme 1.2.0' in out and 'set -euo' not in out)
 out = r('vcnvme list; echo rc=$?'); check('list', 'nvme0n1' in out and 'rc=0' in out and 'DISK' in out and 'busy' in out and 'free' in out)
 r("echo -n MARKER-NVME | dd of=/dev/nvme0n1 conv=notrunc status=none; sync; head -c 11 /dev/nvme0n1; echo")
 out = r('vcnvme info nvme0n1; echo rc=$?'); check('info-ns', 'TESTNVME01' in out and 'rc=0' in out and 'format' in out.lower() and 'Namespaces:' in out)

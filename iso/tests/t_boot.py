@@ -4,18 +4,17 @@ usage: t_boot.py MODE LOG        MODE = bios-cd | bios-usb | uefi | uefi-sb
 Needs /w/test.iso (console=ttyS0 appended to the bootloader configs by prep-iso.sh)."""
 import sys, re, os, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib'))
-import vct, qlib
+import vmtest as vm
 mode, log = sys.argv[1:3]
-W = '/w'
-nv = W + '/nvme-boot-%s.img' % mode
-os.system('truncate -s 256M %s' % nv)
-a = qlib.base(mon=W + '/mon-%s.sock' % mode, machine='q35,smm=on' if mode == 'uefi-sb' else None)
-if mode == 'bios-cd':   a += qlib.live_cdrom(W + '/test.iso')
-elif mode == 'bios-usb': a += qlib.live_usb(W + '/test.iso')
-elif mode == 'uefi':    a += qlib.uefi(W + '/vars-%s.fd' % mode) + qlib.live_cdrom(W + '/test.iso')
-elif mode == 'uefi-sb': a += qlib.uefi(W + '/vars-%s.fd' % mode, secure=True) + qlib.live_cdrom(W + '/test.iso')
-a += qlib.nvme(nv, 'nv0', 'BOOTNVME01')
-g = vct.Guest(a, log)
+nv = vm.W + '/nvme-boot-%s.img' % mode
+vm.make_image(nv, 256)
+a = vm.base(mon=vm.W + '/mon-%s.sock' % mode, machine='q35,smm=on' if mode == 'uefi-sb' else None)
+if mode == 'bios-cd':   a += vm.live_cdrom(vm.W + '/test.iso')
+elif mode == 'bios-usb': a += vm.live_usb(vm.W + '/test.iso')
+elif mode == 'uefi':    a += vm.uefi(vm.W + '/vars-%s.fd' % mode) + vm.live_cdrom(vm.W + '/test.iso')
+elif mode == 'uefi-sb': a += vm.uefi(vm.W + '/vars-%s.fd' % mode, secure=True) + vm.live_cdrom(vm.W + '/test.iso')
+a += vm.nvme(nv, 'nv0', 'BOOTNVME01')
+g = vm.Guest(a, log)
 t0 = time.time(); g.wait_shell(900); g.note('time to root shell: %.0fs' % (time.time() - t0))
 r = g.run
 # screenshot of the running console is not available on serial; the menu screenshot is a separate step (shot.py)
