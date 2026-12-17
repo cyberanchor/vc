@@ -53,7 +53,7 @@ attempt gpt-primary-wiped-gdisk "$G" gpt wipe_gpt_primary "printf '1\\nw\\ny\\n'
 attempt mbr-gpart "$M" dos wipe_mbr "timeout 300 gpart -W $M $M"
 # 3. testdisk non-interactive (/cmd) 'analyze,search,write'; its quick-search evidence is printed, the pass criterion is a restored table
 twrite() {   # twrite NAME DISK LABEL WIPE-FN TESTDISK-MODE : testdisk /cmd search+write; does the table come back?
-	local name=$1 d=$2 lbl=$3 wipe=$4 mode=$5 n
+	local name=$1 d=$2 lbl=$3 wipe=$4 mode=$5
 	umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; wipefs -a -q "$d" 2>/dev/null; dd if=/dev/zero of="$d" bs=1M count=2 status=none; rescan "$d"
 	mkparts "$d" $lbl; umount /mnt/p1 /mnt/p2 /mnt/p3 2>/dev/null; $wipe "$d"; rescan "$d"
 	rm -f /root/testdisk.log
