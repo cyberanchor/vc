@@ -73,7 +73,7 @@ Details: [docs/BUILDING.md](docs/BUILDING.md). The VeraCrypt `.deb` is never com
 real boot paths (SeaBIOS CD and USB, OVMF, Secure Boot), every tool, a do-no-harm hash test (disks with dirty
 ext4 journal, dirty NTFS, swap, LVM, md RAID1, LUKS2, VeraCrypt, NVMe, SD must be bit-identical after boot),
 recovery scenarios and a vcnvme regression. Results and logs: [docs/TESTING.md](docs/TESTING.md).
-Size of the 1.0.0 ISO: 173 MiB (the previous all-in-one ISO was 423 MiB): squashfs 122.5 MiB, initrd 24.7 MiB, kernel 11.6 MiB.
+Size of the 1.0.0 ISO: 173 MiB (the previous all-in-one ISO was 423 MiB): squashfs 122.8 MiB, initrd 24.9 MiB, kernel 11.6 MiB.
 
 ## Verify the ISO
 

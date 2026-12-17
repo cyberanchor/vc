@@ -3,6 +3,8 @@
 (Entries are added as defects are found and cannot be fixed; see TESTING.md for test-specific limitations.)
 
 - The forensic mode is a software write blocker (see SAFETY.md section 2).
+- The manual on the image (`/usr/share/vcnvme-live/veracrypt-manual.md`) is the repository README.md: its relative links (`tools/`, `iso/`, `manual-verification/`) and the table of
+  contents anchors work on GitHub, not on the image (there is no browser and no network; read it with `less`).
 - Secure erase of NVMe inside QEMU: the emulated NVMe has no sanitize support (sanicap 0); only `nvme format --ses=1` was tested.
   Real hardware sanitize paths are unverified on this ISO.
 - BitLocker: `cryptsetup` support is present but could not be tested with a real BitLocker image (none available); `dislocker` is not on the ISO.

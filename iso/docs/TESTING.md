@@ -1,12 +1,12 @@
 # Testing
 
 All tests boot the real ISO in QEMU/KVM and drive the root shell over the serial console with `pexpect`
-(`tests/lib/vct.py`). Nothing is mocked: the kernel, initramfs, systemd, udev rules and tools are the ones on the ISO.
+(`iso/tests/lib/vmtest.py`). Nothing is mocked: the kernel, initramfs, systemd, udev rules and tools are the ones on the ISO.
 
-    tests/run-tests.sh out/vcnvme-live-1.0.0-amd64.iso      # whole suite, raw logs in out/test-logs/ (needs /dev/kvm, podman or docker)
-    tests/lint.sh                                           # shellcheck + syntax check of every script
+    iso/tests/run-tests.sh iso/out/vcnvme-live-1.0.0-amd64.iso    # whole suite, raw logs in iso/out/test-logs/ (needs /dev/kvm, podman or docker)
+    iso/tests/lint.sh                                             # shellcheck -S style + syntax check of every script (container); --local = this host
 
-The test container (`tests/container/Containerfile`: Debian trixie, qemu-system-x86, OVMF, seabios, pexpect, Pillow) is the only
+The test container (`iso/tests/container/Containerfile`: Debian trixie, qemu-system-x86, OVMF, seabios, pexpect, Pillow) is the only
 thing installed; the suite takes about an hour on 8 cores.
 
 ## What each group does
@@ -25,27 +25,36 @@ thing installed; the suite takes about an hour on 8 cores.
 - Everything is virtual. SATA is QEMU's AHCI `ide-hd`, NVMe is QEMU's NVMe (no sanitize: `sanicap 0`; `nvme format --ses=1` works), SD is `sdhci-pci` + `sd-card`.
   Real hardware (USB bridges, SED drives, laptop card readers `rtsx_*`, Intel VMD, Thunderbolt) was **not** tested; the drivers are present in the kernel tree.
 - No BitLocker image was available: only `cryptsetup bitlk` support and the clean rejection of a non-BitLocker device are tested.
-- The NTFS dirty flag is set by patching `$Volume` (`tests/lib/ntfsdirty.py`), because neither ntfs-3g nor ntfs3 left it set after the VM kill; this is the on-disk state Windows leaves after an unclean shutdown.
+- The NTFS dirty flag is set by patching `$Volume` (`iso/tests/lib/ntfsdirty.py`), because neither ntfs-3g nor ntfs3 left it set after the VM kill; this is the on-disk state Windows leaves after an unclean shutdown.
 - The forensic mode is a software write blocker (see SAFETY.md).
 
 ## Run history (what was fixed because of the tests)
 
-The ISO under test is `vcnvme-live-1.0.0-amd64.iso`, sha256 `8c293a6b37d97cf1039b4c27a9af278fe77bb09db575ba576552ac1119b2c98f` (181,403,648 bytes), built on 2026-12-17 from the tree of
-commit `261d333` (`5ab842d` keeps `drm.ko` so that `i2c-hid` loads, and adds the build-time module dependency check). Everything after `261d333` is tests, docs and one comment-only
-lint fix (`fix(lint): shellcheck SC2044`), so the ISO content is that of `261d333`.
-The previous ISO (sha256 `c257d903...`, commit `95dc141`) was replaced: its `i2c-hid.ko` could not load (missing `drm` dependency after the GPU strip).
+The ISO under test is `vcnvme-live-1.0.0-amd64.iso`, sha256 `9dc971b2de4f3f0da26bf3e30c1514a5e53c43403654b9651b3cddeda3453fdb` (181,403,648 bytes), rebuilt on 2026-12-17 on a clean tree of
+commit `c521eac` (restructured repository: helper scripts from `tools/`). This is the commit the image content comes from; the test run used the same tree. Everything committed after
+`c521eac` is documentation (this file, the changelog, the release notes draft).
+It replaces the ISO `8c293a6b37d97cf1039b4c27a9af278fe77bb09db575ba576552ac1119b2c98f` (commit `261d333`). Comparison of the two (logs `07-squashfs-compare-old-vs-new.log`,
+`07-squashfs-listing.diff`, `07-squashfs-content.diff`; the first, discarded rebuild: `07-squashfs-compare-first-rebuild-umask027.log`, `07-first-rebuild-failed-fetch-verify.log`): the `.packages` manifest is **identical** (261 packages, same versions); the squashfs has the same 13,664 entries; the regular files whose
+content differs are only the five helper scripts of `tools/` (refactored, new versions), `etc/initramfs-tools/hooks/zz-vcnvme` (one added comment line),
+`usr/share/vcnvme-live/nvme-secure-format.md` replaced by `veracrypt-manual.md`, `var/lib/dpkg/status` (the description of the two stub packages names `iso/docs/KNOWN-ISSUES.md`), and build noise
+(`etc/os-release` BUILD_ID, `etc/nvme/hostid`, `var/cache/apt/pkgcache.bin`, `var/cache/ldconfig/aux-cache`). The kernel is the same file (same size and name); the initrd is regenerated at every build and is 40 bytes smaller. The 16 `/dev` entries of the listing differ only in their time stamps. The only other listing differences are file modes: the rebuilt image has 0755/0644 for everything that comes from `live-build/config` and `/root` is 0700, the previous image had
+0775/0664 (see the fix commit "file modes in the image depended on the umask of the checkout"; the second rebuild, from a checkout made with umask 027, had produced 0750/0640, which is how the defect was found).
+The very first rebuild attempt had failed because of a regression of the refactoring (`fetch-verify-veracrypt.sh` ended with "work: unbound variable"), fixed in its own commit; both attempts were discarded and the ISO above is the third build.
+Earlier history: the ISO before `8c293a6b` (sha256 `c257d903...`, commit `95dc141`) was replaced because its `i2c-hid.ko` could not load (missing `drm` dependency after the GPU strip).
 The first boot of the first working build of the project failed with `BOOT FAILED! Unable to find a medium containing a live file system`; tests then found, among others,
 sudo and live-config on the image, no console font service, tty5/tty6 gettys, an NVMe `available_spare 0 %` false FAIL in `diskaudit`, and a series of test-script defects.
 Every one has its own `fix(...)` commit (`git log --oneline`). Raw logs of the final run are in `out/test-logs/` (not committed).
 
 Final run notes, stated plainly:
-- One uninterrupted `tests/run-tests.sh` run produced every `01`-`06` log (console: `00-run-tests.console`); no group was repeated.
-- `07-initrd-patch.log` and `07-size-report.log` were made with `tests/check-initrd-patch.py` and `tests/size-report.sh` on the same ISO. `07-lint.log`: the first `tests/lint.sh` run failed
-  (SC2044 in the new hook code of `5ab842d`); it was fixed by a comment-only commit and `lint.sh` was run again (the log holds the passing run).
+- One uninterrupted `iso/tests/run-tests.sh` run produced every `01`-`06` log (console: `00-run-tests.console`); no group was repeated. Result: every check PASS except the four 4d FAILs below.
+- `07-initrd-patch.log` and `07-size-report.log` were made with `iso/tests/check-initrd-patch.py` and `iso/tests/size-report.sh` on the same ISO; the `07-lint-*.log` files are `iso/tests/lint.sh` runs
+  (`-x -S style`) with shellcheck 0.10.0 (Debian trixie) and 0.9.0 (Ubuntu 24.04, what the GitHub runner installs), both clean on 32 scripts; `07-pyflakes.log` is pyflakes3 on the Python files;
+  `07-install-veracrypt-arch.log` runs the old and the new `install-veracrypt-arch.sh --extract-only` (download, GPG check against the pinned key): both unpack the same binary, sha256 `ed01a234...`.
 - The four 4d FAILs (MBR/both-GPT-copies recovery with `gpart` and `testdisk /cmd`) are the same documented tool limitations as in the previous run; they are real results, not harness problems.
-- The new checks of 4i (`diskaudit` refuses `-o` on the audited disk, `-o /tmp` works, `nvme get-feature 0x05` without "Invalid Field") have their own negative control (`06-negative-diskaudit.log`).
-- `02-tools.log` includes `laptop-input-modules-load(i2c-hid,hid-multitouch,usbhid)`: PASS (the modules are really loaded in the guest).
-- No result below was edited by hand; the table is produced by `tests/summarize.py` from the logs.
+- Every negative control reported FAIL for exactly the inverted check (`06-negative-*.log`, "negative control OK" lines in `00-run-tests.console`); the poison run detected the deliberate write.
+- `02-tools.log` includes `laptop-input-modules-load(i2c-hid,hid-multitouch,usbhid)`: PASS (the modules are really loaded in the guest) and the `--version` smoke runs of the refactored tools.
+- `05-vcnvme.log` checks `vcnvme 1.2.0` (`version-1.2.0`).
+- No result below was edited by hand; the appendix is produced by `iso/tests/summarize.py` from the logs.
 
 ## Results
 
@@ -74,10 +83,12 @@ Final run notes, stated plainly:
 | 4g. f3write/f3read on a small FAT32 (0 bytes lost); f3probe --destructive reports a genuine disk as real and a fake-capacity dm device as fake | PASS | `04g-recover.log` |
 | 4h. `nwipe --autonuke --nogui --method=zero` on a 32 MiB disk reads back all zeros | PASS | `04h-recover.log` |
 | 4i. smartctl -a on SATA (AHCI ide-hd) and NVMe, hdparm -I, nvme smart-log, diskaudit output + guard unit test, SATA/NVMe image hashes unchanged; `diskaudit -o` on the audited disk refused, `-o /tmp` works, get-feature 0x05 valid | PASS (12/12) | `04i-recover.log` |
-| 4j. vcnvme regression: refusals (live medium, mounted, partition, wrong serial, unsupported method, read-only disk), erase auto (format), create, mount, status, umount, passwd (prompt order), check, wizard, USB non-NVMe path | PASS (52/52) | `05-vcnvme.log` |
+| 4j. vcnvme 1.2.0 regression: refusals (live medium, mounted, partition, wrong serial, unsupported method, read-only disk), erase auto (format), create, mount, status, umount, passwd (prompt order), check, wizard, USB non-NVMe path | PASS (52/52) | `05-vcnvme.log` |
 | 5. Size report | done (numbers below) | `07-size-report.log` |
 | Initrd contains the live-boot patch, the forensic rule, no md/LVM auto rules | PASS | `07-initrd-patch.log` |
-| shellcheck 0.10.0 (`-S warning`) + syntax check of 32 scripts | PASS | `07-lint.log` |
+| shellcheck 0.10.0 and 0.9.0 (`-S style`) + `bash -n`/`sh -n` of 32 scripts; pyflakes of the Python files | PASS (all clean) | `07-lint-shellcheck-0.10-debian-trixie.log`, `07-lint-shellcheck-0.9-ubuntu-24.04.log`, `07-pyflakes.log` |
+| `.packages` of the rebuilt ISO equals the previous one; squashfs file lists and file contents compared (differences explained above) | PASS (identical manifest); differences justified | `07-squashfs-compare-old-vs-new.log` |
+| `install-veracrypt-arch.sh` 1.1.0 unpacks the same VeraCrypt binary as the old script | PASS | `07-install-veracrypt-arch.log` |
 | Negative controls: boot, menu, tools, forensic, recovery, vcnvme each fail when one check is inverted | PASS (each reported FAIL for the inverted check; now also `06-negative-diskaudit.log`) | `06-negative-*.log` |
 
 NOT TESTABLE / not tested: real hardware of any kind; BitLocker volumes; NVMe sanitize (QEMU's NVMe has `sanicap 0`; only `nvme format --ses=1` and the `blkdiscard` path were exercised);
@@ -87,9 +98,9 @@ SED/ATA security erase (`hdparm --security-erase`); Secure Boot with keys other 
 
 | Item | New (1.0.0) | Old ISO |
 |---|---|---|
-| ISO | 181,403,648 bytes = 173 MiB | 443,547,648 bytes = 423 MiB |
-| squashfs | 128,761,856 bytes = 122.8 MiB | - |
-| initrd (xz) | 26,172,356 bytes = 24.9 MiB (old: 41.5 MiB) | 41.5 MiB |
+| ISO | 181,403,648 bytes = 173 MiB | 443,547,648 bytes = 423 MiB (the all-in-one ISO before 1.0.0) |
+| squashfs | 128,774,144 bytes = 122.8 MiB | - |
+| initrd (xz) | 26,172,316 bytes = 24.9 MiB (old: 41.5 MiB) | 41.5 MiB |
 | kernel | 12,199,872 bytes = 11.6 MiB | same kernel family |
 | kernel modules (tree, xz-compressed files) | 47 MiB (was 104 MiB before stripping) | |
 | packages | 261 (`.packages` manifest) | |
@@ -133,9 +144,15 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | 06-negative-recover.log | 2 PASS, 1 FAIL | a:photorec-sd-recovers-all | 3 |
 | 06-negative-tools.log | 0 PASS, 1 FAIL | tool:ddrescue | 1 |
 | 06-negative-vcnvme.log | 5 PASS, 1 FAIL | refuse-live-medium | 6 |
+| 07-first-rebuild-failed-fetch-verify.log | evidence log (no PASS/FAIL checks) |  |  |
 | 07-initrd-patch.log | evidence log (no PASS/FAIL checks) |  |  |
-| 07-lint.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-install-veracrypt-arch.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-lint-shellcheck-0.10-debian-trixie.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-lint-shellcheck-0.9-ubuntu-24.04.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-pyflakes.log | evidence log (no PASS/FAIL checks) |  |  |
 | 07-size-report.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-squashfs-compare-first-rebuild-umask027.log | evidence log (no PASS/FAIL checks) |  |  |
+| 07-squashfs-compare-old-vs-new.log | evidence log (no PASS/FAIL checks) |  |  |
 
 ### 01-boot-bios-cd.log
 
@@ -550,7 +567,7 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 
 | Check | Result |
 |---|---|
-| version-1.1.0 | PASS |
+| version-1.2.0 | PASS |
 | list | PASS |
 | info-ns | PASS |
 | info-ctrl | PASS |
@@ -679,7 +696,7 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 
 | Check | Result |
 |---|---|
-| version-1.1.0 | PASS |
+| version-1.2.0 | PASS |
 | list | PASS |
 | info-ns | PASS |
 | info-ctrl | PASS |
