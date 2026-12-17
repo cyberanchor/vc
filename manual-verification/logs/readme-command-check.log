@@ -1,0 +1,48 @@
+HTML <pre> blocks: 34, README fenced blocks: 40
+identical html block   0 = README block   0  (85 bytes) # install
+identical html block   1 = README block   1  (623 bytes) # download + verify the signature
+identical html block   2 = README block   2  (662 bytes) sudo pacman -S fuse2                      # libfuse.so.2 (this is NOT 
+identical html block   3 = README block   3  (654 bytes) sudo pacman -S --needed base-devel git yasm pkgconf fuse2 pcsclite
+identical html block   4 = README block   4  (283 bytes) # list the disks: look for the SU650 by model/serial
+identical html block   5 = README block   5  (396 bytes) # TRIM
+identical html block   6 = README block   6  (191 bytes) sudo -i                              # all further commands as root
+identical html block   7 = README block   7  (625 bytes) # a temporary security password, then erase. hdparm treats the string 
+identical html block   8 = README block   8  (409 bytes) pacman -S --needed nvme-cli
+identical html block   9 = README block  11  (764 bytes) nvme id-ctrl -H "$CTRL" | grep -A4 -iE '^sanicap|^fna'
+identical html block  10 = README block  12  (205 bytes) umount "$DEV"* 2>/dev/null || true
+identical html block  11 = README block  13  (326 bytes) nvme sanitize "$CTRL" --sanact=2        # Block Erase: physically eras
+identical html block  12 = README block  14  (385 bytes) LBAF=$(nvme id-ns -H "$DEV" | sed -n 's/^LBA Format *\([0-9]*\).*in us
+identical html block  13 = README block  15  (202 bytes) nvme ns-rescan "$CTRL"
+identical html block  14 = README block  18  (439 bytes) # two independent keyfiles: one on a USB stick, one on the machine (or
+identical html block  15 = README block  19  (577 bytes) # 1) set the variables
+identical html block  16 = README block  20  (536 bytes) # the outer volume was already created in 5.3 (no file system, full fo
+identical html block  17 = README block  21  (1179 bytes) # 1) the hidden volume's file system: open it with its own password, c
+identical html block  18 = README block  22  (866 bytes) # 1) mount the volume without a file system — the block device /dev/ma
+identical html block  19 = README block  23  (574 bytes) # mount in one call (the file system is detected automatically, or giv
+identical html block  20 = README block  24  (390 bytes) #!/usr/bin/env bash   # ~/bin/vc-mount.sh
+identical html block  21 = README block  25  (198 bytes) #!/usr/bin/env bash   # ~/bin/vc-umount.sh
+identical html block  22 = README block  26  (623 bytes) # the file system can be created right when the volume is created — in
+identical html block  23 = README block  27  (692 bytes) # 1) does the disk advertise TRIM at all? (SATA; for NVMe lsblk -D is 
+identical html block  24 = README block  28  (969 bytes) # the disk has no partition table, no file system, no signatures:
+identical html block  25 = README block  30  (128 bytes) # VeraCrypt asks every question itself, one by one; passwords are not 
+identical html block  26 = README block  31  (109 bytes) printf '%s\n%s' "$OLD" "$NEW" | veracrypt -t --stdin --non-interactive
+identical html block  27 = README block  32  (693 bytes) # header backup (protects against damage to the first 128 KiB; store i
+identical html block  28 = README block  33  (1833 bytes) # 0) make sure of the device (by serial number!), see section 3.1
+identical html block  29 = README block  34  (317 bytes) filled the disk: ext4 + files + 4 SECRET_MARKER* markers in the raw de
+identical html block  30 = README block  35  (140 bytes) blkdiscard --zeroout /dev/sdc             # an analogue of the effect 
+identical html block  31 = README block  36  (183 bytes) veracrypt -t --stdin --non-interactive -c /dev/sdc --volume-type=norma
+identical html block  32 = README block  37  (71 bytes) fstrim -v /mnt/vault     # → "the discard operation is not supported"
+identical html block  33 = README block  38  (172 bytes) outer volume 1 GiB (full format, no file system) → hidden 400 MiB insi
+
+README blocks that are not in the HTML (added by the merge): 6
+  added: ls -l /dev/disk/by-id/ | grep nvme-         # model_serial -> nvmeXn1
+  added: pacman -U https://archive.archlinux.org/packages/l/libnvme/libnvme-1.16.1-2-x86_64.pkg.tar
+  added: smartctl -a /dev/sdX            # if "Unknown USB bridge": -d sntrealtek | -d sntjmicron |
+  added: vcnvme list                                  # disks and whether they are in use
+  added: vcnvme check nvme0n1
+  added: 4BEb8AUfSwQbGaHSVnBn2sMkFsYvrA6Eq4UyEf3JtcEZJd9eSm96YiZZwMWunKq6fUZSuAomwY4P835ybppBxi3NRY
+
+headings: 52, in-page links: 17, broken: 0, duplicate anchors: none
+Donate section: 0 lines starting with "|"
+
+RESULT OK: all 34 HTML blocks are byte-identical in README.md, 6 blocks were added by the merge
