@@ -36,6 +36,8 @@ depmod -a "$ver"
 # depmod silently drops missing ones and the module then fails at load time.
 modinfo_missing() {
 	find "$m" -name '*.ko*' | sed 's#.*/##; s#\.ko.*##; s#-#_#g' | sort -u > /tmp/have.txt
+	# module paths never contain blanks, word splitting is safe here
+	# shellcheck disable=SC2044
 	for f in $(find "$@" -name '*.ko*' 2>/dev/null); do
 		for dep in $(modinfo -F depends "$f" | tr ',' ' '); do
 			dep=$(echo "$dep" | tr '-' '_')
