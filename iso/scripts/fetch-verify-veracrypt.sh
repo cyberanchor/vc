@@ -21,6 +21,10 @@ readonly BASE=https://github.com/veracrypt/VeraCrypt/releases/download/VeraCrypt
 readonly DEB=veracrypt-console-$VC_VER-Debian-13-amd64.deb
 readonly SUMS=veracrypt-$VC_VER-sha256sum.txt
 
+# Temporary directories, removed by the EXIT trap (global: the trap runs after main() has returned).
+WORK_DIR=''
+GNUPG_DIR=''
+
 die() { printf '%s: %s\n' "$PROG" "$*" >&2; exit 1; }
 
 usage() {
@@ -33,15 +37,16 @@ EOT
 }
 
 main() {
-	local outdir work last want have f
+	local outdir last want have f
 	case ${1:-} in
 		-h|--help) usage; exit 0 ;;
 		-*) usage >&2; die "unknown option: $1" ;;
 	esac
 	outdir=$(readlink -m -- "${1:-$(dirname "$0")/../live-build/config/packages.chroot}")   # absolute: the script changes directory
-	work=$(mktemp -d); GNUPGHOME=$(mktemp -d); export GNUPGHOME; chmod 700 "$GNUPGHOME"
-	trap 'rm -rf "$work" "$GNUPGHOME"' EXIT
-	cd "$work"
+	WORK_DIR=$(mktemp -d); GNUPG_DIR=$(mktemp -d); chmod 700 "$GNUPG_DIR"
+	export GNUPGHOME=$GNUPG_DIR
+	trap 'rm -rf "$WORK_DIR" "$GNUPG_DIR"' EXIT
+	cd "$WORK_DIR"
 	for f in "$DEB" "$DEB.sig" "$SUMS" "$SUMS.sig"; do curl -fsSL -O "$BASE/$f"; done
 	gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$FPR"
 	for f in "$DEB" "$SUMS"; do
