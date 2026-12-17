@@ -31,6 +31,10 @@ case ${1:-} in
 	-*) die "unknown option: $1" ;;
 esac
 WANT=${1:-all}
+case $WANT in
+	all|ours|image|recover|audit|erase|fs|shell) ;;
+	*) usage >&2; die "unknown category: $WANT" ;;
+esac
 
 # section_wanted NAME: true when the whole list or this category was asked for
 section_wanted() { [ "$WANT" = all ] || [ "$WANT" = "$1" ]; }
