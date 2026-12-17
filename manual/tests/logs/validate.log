@@ -1,0 +1,11 @@
+HTML Tidy for Linux version 5.8.0
+html5lib 1.2
+== /v/veracrypt-manual.ru.html 58991 bytes
+html5lib strict: OK
+ids: 14, internal links: 14, broken: 0
+tidy errors: 0
+== /v/veracrypt-manual.en.html 60891 bytes
+html5lib strict: OK
+ids: 14, internal links: 14, broken: 0
+tidy errors: 0
+RESULT OK

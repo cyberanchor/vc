@@ -1,0 +1,57 @@
+PASS  version 1.26.31
+PASS  -d marked deprecated in help
+PASS  hdparm echoes empty password for "NULL"
+PASS  create on disk with partitions refused
+PASS  QEMU nvme: sanitize rejected (sanicap=0)
+PASS  nvme format --ses=1 succeeds, marker gone
+PASS  nvme after format reads zeros
+PASS  5.3 create ok
+PASS  6.1 mount none ok
+PASS  6.1 list shows /dev/mapper/veracrypt1
+PASS  6.1 write/read ok
+PASS  7 dm device DISC-MAX 0B
+PASS  7 no allow_discards in dmsetup table
+PASS  7 fstrim: discard not supported
+PASS  6.1 -u /dev/mapper/veracrypt1 fails
+PASS  6.1 -u $DEV ok
+PASS  6.2 mountpoint must exist (1.26.31)
+PASS  6.2 mount ext4 ok
+PASS  6.2 umount+unmount ok
+PASS  6.2 veracrypt -u /mnt/vault unmounts fs and device
+PASS  6.3 vc-mount.sh works (as user via sudo)
+PASS  6.3 vc-umount.sh works
+PASS  8 chi2 of first MiB is noise-like (200..320)
+PASS  9 file container created
+PASS  9 BUG reproduced: old command leaves neither NEW nor OLD password valid
+PASS  9 BUG reproduced: volume opens with EMPTY password + keyfile
+PASS  9 interactive -C ok (rc=0)
+PASS  9 new password opens volume
+PASS  9 old password no longer opens
+PASS  9 empty password does not open
+PASS  9 with --keyfiles: no keyfile-open prompt
+PASS  9 with --keyfiles: rc=0
+PASS  9 change keyfiles: rc=0
+PASS  9 change keyfiles: volume now opens with keyfile B only
+PASS  9 keyfile-less volume: new password works
+PASS  9 -C --hash=SHA-512 on an Argon2id volume fails (--hash selects the KDF used to OPEN)
+PASS  9 -C --new-hash=SHA-512 rc=0
+PASS  9 after --new-hash=SHA-512 the volume reports a non-Argon2 KDF
+PASS  9 INFO plain mount after primary header zeroed (rc=0 means automatic fallback to the embedded backup header)
+PASS  9 mount with -m headerbak works with primary header zeroed
+PASS  9 restore from external file: volume opens normally again
+PASS  9 restore from embedded backup: volume opens normally again
+PASS  5.4 outer created
+PASS  5.4 hidden created
+PASS  5.4 protected outer mounted
+PASS  5.4 with protection the virtual device is a loop device (FUSE), not /dev/mapper
+PASS  5.4 mkfs.ext4 on the protected outer volume FAILS (touches hidden area)
+PASS  5.4 mkfs.vfat -F 32 on the protected outer volume works
+PASS  5.4 writing into the hidden area is blocked ("damage prevented")
+PASS  5.4 mkfs.exfat on the protected outer volume works
+PASS  5.4 exFAT: writing into the hidden area is blocked ("damage prevented")
+PASS  5.4 hidden volume content intact after the outer volume was filled under protection
+PASS  5.4 outer decoy file visible with the outer password
+PASS  11 step 3 create (PIM 31, 1 GiB Argon2id memory)
+PASS  11 original step 4 fails (PASS is empty)
+PASS  11 corrected step 4 mounts
+PASS  10 the console version creates no ~/.VeraCrypt directory and no History/Configuration xml

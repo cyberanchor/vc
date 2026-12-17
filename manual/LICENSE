@@ -1,0 +1,15 @@
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+Copyright (c) 2026 cyberanchor
+
+This work (the manual text in veracrypt-manual.ru.html, veracrypt-manual.en.html,
+README.md and CHANGES.md) is licensed under the Creative Commons Attribution 4.0
+International License. You are free to share and adapt the material for any purpose,
+even commercially, as long as you give appropriate credit, provide a link to the
+license, and indicate if changes were made.
+
+Full legal text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+The scripts in the tests/ directory (vmtests.py, vmd.py, validate.py) are separately
+licensed under the MIT License (see tests/LICENSE-MIT). tests/vct.py is a copy of a
+helper from the author's own veracrypt-console project and is covered by the same MIT license.

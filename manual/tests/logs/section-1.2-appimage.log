@@ -1,0 +1,24 @@
+# AppImage 1.26.31 (host has no libfuse2/GTK: only extraction + ldd tested)
+extract rc=0
+AppRun
+usr
+veracrypt.desktop
+veracrypt.png
+veracrypt.xpm
+squashfs-root/usr/bin:
+veracrypt
+veracrypt-uninstall.sh
+
+squashfs-root/usr/lib:
+libfuse.so.2
+libfuse.so.2.9.2
+	libfuse.so.2 => not found
+	libgtk-3.so.0 => not found
+	libgdk-3.so.0 => not found
+	libatk-1.0.so.0 => not found
+	libpangocairo-1.0.so.0 => not found
+	libgdk_pixbuf-2.0.so.0 => not found
+	libcairo-gobject.so.2 => not found
+	libcairo.so.2 => not found
+	libpangoft2-1.0.so.0 => not found
+	libpango-1.0.so.0 => not found

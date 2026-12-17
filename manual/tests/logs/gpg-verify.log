@@ -1,0 +1,23 @@
+gpg: key 821ACD02680D16DE: public key "VeraCrypt Team <veracrypt@amcrypto.jp>" imported
+gpg: Total number processed: 1
+gpg:               imported: 1
+gpg: Signature made Thu 05 Nov 2026 06:58:49 AM UTC
+gpg:                using RSA key 5069A233D55A0EEB174A5FC3821ACD02680D16DE
+gpg: Good signature from "VeraCrypt Team <veracrypt@amcrypto.jp>" [unknown]
+gpg:                 aka "VeraCrypt Team (2018 - Supersedes Key ID=0x54DDD393) <veracrypt@idrix.fr>" [unknown]
+gpg: WARNING: This key is not certified with a trusted signature!
+gpg:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 5069 A233 D55A 0EEB 174A  5FC3 821A CD02 680D 16DE
+gpg: Signature made Thu 05 Nov 2026 06:59:37 AM UTC
+gpg:                using RSA key 5069A233D55A0EEB174A5FC3821ACD02680D16DE
+gpg: Good signature from "VeraCrypt Team <veracrypt@amcrypto.jp>" [unknown]
+gpg:                 aka "VeraCrypt Team (2018 - Supersedes Key ID=0x54DDD393) <veracrypt@idrix.fr>" [unknown]
+gpg: WARNING: This key is not certified with a trusted signature!
+gpg:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 5069 A233 D55A 0EEB 174A  5FC3 821A CD02 680D 16DE
+61AA509B97D0C83EA8A6A585045E67CE612E1D855BD78AF596C33221571C7A7C  VeraCrypt-1.26.31-gtk2-legacy-x86_64.AppImage
+38F2EE31AE0D116AE536D6C2CECE16BD5CD8D9F133C331E53CDF6B6175D10D8C  veracrypt-1.26.31-setup.tar.bz2
+A03909DE29363A29CA4A0AFC7D2E792E8D75A6618D04463145EA98CE176BBC13  veracrypt-1.26.31-x86-legacy-setup.tar.bz2
+6492BC3C440102AD8788B26056503A7DAEDDD00F131FBBC35736618FE5AA4149  VeraCrypt-1.26.31-x86_64.AppImage
+38f2ee31ae0d116ae536d6c2cece16bd5cd8d9f133c331e53cdf6b6175d10d8c  veracrypt-1.26.31-setup.tar.bz2
+6492bc3c440102ad8788b26056503a7daeddd00f131fbbc35736618fe5aa4149  VeraCrypt-1.26.31-x86_64.AppImage

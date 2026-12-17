@@ -1,0 +1,192 @@
+# Excerpts of official VeraCrypt documentation, fetched 2026-12-16 from https://veracrypt.io (plain text, tags stripped)
+
+## Release Notes (https://veracrypt.io/en/Release%20Notes.html): 1.26.31, 1.26.30, 1.26.29
+
+1.26.31 (November 2nd, 2026):
+ * All OSes:
+ * Update translations and documentation.
+ * Windows:
+ * Fix upgrades from VeraCrypt 1.26.30 that could fail while replacing the system service executable. Wait for the service process to exit, retry locked files and defer replacement until Windows restarts when necessary.
+ * Fix MSI upgrades on systems with an encrypted system drive, including migration of original bootloader backups, bootloader updates and Secure Boot compatibility checks.
+ * Report Windows feature-update configuration, recovery-backup migration and system-service update failures as warnings identifying the affected file or registry value, allowing installation, uninstallation and system-encryption operations to finish. Retry feature-update configuration when the system service starts.
+ * Warn when a new Rescue Disk would reuse a Windows Boot Manager backup signed by Microsoft Windows Production PCA 2011 during migration to Windows UEFI CA 2023. Recreating the Rescue Disk does not update this stored backup.
+ * Improve protection and cleanup of the legacy system encryption support directory under ProgramData, including read-only files and redirected paths. Preserve recovery backups and retain old driver files until Windows Setup registration changes are verified.
+ * Avoid repeated warnings caused by unrelated incompatible language packs. When no compatible pack is available for the selected language, display a single warning and fall back to English while preserving the language preference.
+ * Linux, macOS and BSD:
+ * Security: Prevent programs launched by VeraCrypt from inheriting the pipes between its interface and service, which could let them use an active administrator session. This extends the protection added in version 1.26.30. Reported by aorakko.
+ * Security: Prevent programs launched by VeraCrypt from inheriting its open files, devices and internal pipes.
+ * Fix cases where VeraCrypt could hang while waiting for system tools used to mount volumes or open them in a file manager. Improve timeout handling for these tools.
+ * Document that permission to run VeraCrypt or its core service as root through sudo or doas grants full root authority. See the security model.
+ * Fix mount-point validation for directories that do not yet exist, including paths containing .. or symbolic links (GH #1973). Reported by aorakko.
+ * Restore compatibility with GCC 4.4 for Unix GUI and console builds.
+ * Improve password dialog titles for long volume paths, preserving the volume file name where possible and adapting to window resizing.
+ * Linux and BSD:
+ * Only default mount-point names, consisting of the configured prefix followed by a slot number from 1 to 64, receive automatic directory creation, ownership changes and removal. Custom mount points such as /media/veracrypt-backup or /media/veracrypt1/photos must already exist with suitable permissions; sharing the default prefix no longer makes them automatically managed.
+ * Linux:
+ * Add optional Ayatana AppIndicator support to RPM and Arch Linux package builds for system tray integration, including on KDE Wayland (GH #1339).
+1.26.30 (October 24th, 2026):
+ * All OSes:
+ * Security: Improve erasure of security token data and limit smart card responses to prevent hangs or excessive memory use.
+ * Fix unintended reuse of the current PIM when switching KDFs in the password-change and header-KDF dialogs. The selected KDF's default PIM is now used unless a new PIM is explicitly specified.
+ * Fix cryptographic errors on processors using big endian byte order. Prevent alignment crashes on affected processors, including 32 bit ARM (GH #1899, GH #1908, GH #1909).
+ * Fix ChaCha output when processing successive partial blocks.
+ * Improve encryption worker error handling and wait for active work to finish before shutdown.
+ * Update translations and correct missing entries, formatting placeholders and escaped punctuation.
+ * Expand documentation for EFI Secure Boot certificate migration, KDF selection, supported operating systems and Windows builds.
+ * Windows:
+ * Security: Fix insufficient protection of system encryption support files that could enable local privilege escalation during a qualifying Windows feature update or tampering with the BIOS loader during restoration (GHSA-w98h-pqh6-wfjj). Protect setup scripts, driver packages and recovery backups, and reject untrusted legacy backups and driver sources.
+ * Security: Fix a local disclosure of limited disk metadata (CVE-2026-77572).
+ * Fix driver stability regressions reported with VeraCrypt 1.26.29 and improve cleanup during mounting and dismounting. Restore the previous I/O completion behavior and disable ordered flush barriers by default.
+ * Handle processor state-save failures safely during key derivation and fix KDF worker completion and startup cleanup.
+ * Improve system encryption setup and upgrade failure handling. Retain recovery backups during uninstall, warn when an encrypted system's original loader backup is unavailable, and keep Windows Setup configuration failures independent of boot-loader repair.
+ * Prevent incompatible EFI bootloader installation when Secure Boot is enabled. Refresh the Windows Boot Manager copy from compatible Windows files.
+ * Warn when installed boot components need CA migration and prompt users to recreate the Rescue Disk after bootloader certificate changes.
+ * Correct dismount status reporting and drive removal notifications, including command line dismounts (GH #1852).
+ * Prevent repeated errors when a favorite set to mount on device arrival has a drive letter already occupied by another device.
+ * Update stored favorite volume PIM/KDF metadata after password or header KDF changes.
+ * Fix Argon2 and Argon2id command line aliases, and accept n to disable /protectScreen and /protectMemory.
+ * Fix windows and dialogs appearing off screen or on the wrong monitor (GH #1858, GH #1865, GH #1912).
+ * Fix favorite labels containing XML characters and prevent label text from changing saved mount options (GH #1946).
+ * Preserve Unicode paths and literal XML entity text in saved settings. Prevent extra carriage returns from accumulating when configuration files are rewritten.
+ * Fix partially translated interfaces and untranslated menu items and benchmark controls (GH #1587, GH #1929, GH #1930).
+ * Update bundled zlib to 1.3.2 and LZMA SDK to 26.02.
+Favorite labels when downgrading: Back up your ordinary and system favorite volume configuration files before downgrading. Older versions can display XML escapes in labels and keep that text when saving, even after you upgrade again. Restore your backups or correct the labels after returning to this version.
+Upgrade note for system encryption: Install the updated VeraCrypt before preparing a Windows feature update, and resolve any Windows update support or original loader backup warning. If Windows Setup has already staged support files, restart feature-update preparation so it stages the updated files; installing VeraCrypt does not replace a previously staged script. Preserve existing recovery backups and a known trustworthy VeraCrypt Rescue Disk. Changing an old backup's ownership or permissions does not establish that its contents are safe.
+ * Linux, macOS and BSD:
+ * Security: Fix a heap buffer overflow, out-of-bounds reads and excessive memory allocations when deserializing requests in the privileged service (CVE-2026-77372).
+ * Security: Prevent privileged-service communication and authentication file descriptors from leaking into child processes.
+ * Detect CPU features before starting core services so mounted volumes use available hardware acceleration. Correct failed instruction probes on older processors (GH #1939).
+ * Preserve forced read-only protection when mounting partially encrypted system volumes through FUSE.
+ * Make unattended unmount commands return a nonzero exit status when a busy volume can't be unmounted.
+ * Support doas when sudo isn't available, including opendoas on FreeBSD. Avoid repeated password prompts after successful authentication.
+ * Preserve hidden volume protection when mounting favorites, including during credential retries. Keep each favorite's mount options separate.
+ * Cache the credentials actually used to mount a volume and preserve cancellation and other non-credential errors during automatic backup-header retries.
+ * Reject missing, oversized or incorrectly encoded --stdin passwords instead of silently using an empty or truncated password. Decode the complete first line using the current locale (GH #1935).
+ * Require confirmation before replacing an existing container file during command line creation. Use --force to allow replacement without a prompt (GH #1861).
+ * Honor --no-size-check during command line container creation (GH #1756).
+ * Expose BLAKE2b-512 in random-pool, keyfile-generation and hash-benchmark dialogs, including when using Argon2id.
+ * Preserve paths containing XML special characters and literal XML entity text in favorites, volume history and settings (GH #1943).
+ * Fall back to English when a language file is unusable, and fix password-length warnings and busy-volume dismount confirmation messages (GH #1944).
+ * Linux and FreeBSD:
+ * Security: Fix a generic installer vulnerability that could let a separate local user replace the embedded package and gain root privileges (GHSA-wf3r-pjv3-fcxx). Distribution packages and AppImage builds aren't affected.
+ * Improve volume-file and tray icons, and make desktop cache updates optional when the required utilities aren't installed.
+ * Linux:
+ * Enforce read-only protection on loop devices, all device-mapper layers and filesystems. Automatically mount volumes as read only when the backing block device reports write protection, even if it permits an open request with write access.
+ * Forward sync requests for volumes mounted through FUSE to the backing file or device and report flush failures. Previously, a successful sync could leave data in the host cache.
+ * Check that devices belong to the selected volume before dismount or filesystem checks. Leave externally supplied host devices attached and refuse normal dismount while a decrypted loop device remains in use.
+ * Support writable volume files on shares that restrict root access, including GVfs and NFS with root_squash (GH #23). Keep the share mounted and the user session active until dismount.
+ * Improve mounting on minimal systems, including FAT and exFAT detection. Use FUSE automatically when dmsetup isn't installed (GH #1898).
+ * Support NixOS helper locations and report when launcher restrictions block administrator authentication (GH #1911).
+ * Rewrite mount.veracrypt in POSIX shell, honor read-only options and supported mount(8) flags, reject invalid options, and fix argument quoting (GH #1895, GH #1928).
+ * Fix installation on systems with a merged /usr layout (GH #1764).
+ * macOS:
+ * Security: Fix FUSE-T cleanup that could leave decrypted volumes accessible after dismount (CVE-2026-108982). Protect auxiliary mounts and report when service shutdown can't be confirmed.
+ * Security: Validate disk device ownership changes and prefer trusted system utilities when running privileged operations (GH #1758, GH #1790).
+ * Fix mounting and dismounting crashes with macFUSE 5.3.3 and later (GH #1887).
+ * Fix Check Filesystem and Repair Filesystem so they operate on the selected volume and show their results in Terminal (GH #1791).
+ * Add a preference to disable screen protection, which remains enabled by default.
+ * Improve disk-image discovery and avoid detaching unrelated disks when device numbers are reused after an external eject. Keep volume status updates responsive.
+Upgrade note for FUSE-T users: When upgrading from VeraCrypt 1.26.29, dismount your volumes and restart macOS before using the updated build. Replacing the application doesn't end services that are already running.
+ * FreeBSD:
+ * Detect ARM64 AES and SHA-256 hardware acceleration while retaining software fallbacks.
+ * OpenBSD:
+ * Add FFS volume creation in the wizard and on the command line.
+ * Building and packaging:
+ * Fix builds with NOASM or NOSSE2, and Argon2 builds targeting x86-64-v3/v4 or XOP (GH #1891, GH #1896, GH #1906).
+ * Fix FreeBSD ARM builds and local Apple Silicon builds (GH #1678, GH #1934). Restore Linux builds with GCC 4.4 and fix INDICATOR=1 tray-menu builds (GH #1823).
+ * Let wxWidgets builds follow the parent make's parallel job settings, including OpenWrt builds (GH #1903).
+ * Remove OpenWrt's Bash dependency and preserve SDK package selections (GH #1932).
+ * Improve macOS signing and notarization validation, and refresh app bundles before packaging.
+ * Remove the MFC dependency from Windows driver resource compilation.
+Note to users who created volumes with 1.17 version of VeraCrypt or earlier: 
+To avoid hinting whether your volumes contain a hidden volume or not, or if you depend on plausible deniability when using hidden volumes/OS, then you must recreate both the outer and hidden volumes including system encryption and hidden OS, discarding existing volumes created prior to 1.18a version of VeraCrypt.
+Warning to users who created hidden volumes inside file containers using VeraCrypt 1.26.6 through 1.26.28: 
+A security issue fixed in VeraCrypt 1.26.29 may affect the plausible deniability of these hidden volumes. If you rely on plausible deniability, you should recreate the affected outer file container and its hidden volume using VeraCrypt 1.26.29 or later, then securely erase the old container.
+1.26.29 (June 9th, 2026):
+ * All OSes:
+ * Add Argon2id as an alternative memory-hard KDF for non-system volumes.
+ * Use "KDF" terminology in the user interface and documentation instead of "PKCS-5 PRF".
+ * Update logo icons with simplified icons without extra label text.
+ * Harden XML and TLV parsers against malformed input.
+ * Security: Fix GHSA-94c6-mgmv-mqc5: builds made with WOLFCRYPT=1 now derive SHA-256 and SHA-512 volume header keys with PBKDF2 instead of HKDF and honor the configured iteration count and PIM. Official VeraCrypt binaries and standard builds aren't affected.
+ * Reported by https://github.com/vastblast 
+ * CVE-2026-53762
+Upgrade note for users of older WOLFCRYPT=1 builds: Before upgrading an affected build, back up the data in SHA-256 or SHA-512 volumes while the old build can still mount them. Recreate those volumes with a fixed build and restore the data. Fixed builds can't mount headers created with the former HKDF behavior.
+ * Fix CPU feature detection and crypto implementation edge cases, including AVX2/leaf 7 detection, BLAKE2s/Argon2 no-SSE2 x86 fallback paths, Camellia SSSE3 dispatch, Twofish x64 multiblock tail handling and Whirlpool alignment.
+ * Update documentation, including Argon2id/KDF information and split Windows/Unix command line usage pages.
+ * Update translations.
+ * Windows:
+ * Fix rare BSOD (Blue Screen of Death) issue affecting the VeraCrypt driver.
+ * Fix hibernation crash on fresh Windows 11 25H2 installations.
+ * Security: Fix GHSA-jjcr-75w7-58jp: hidden volume quick format no longer uses the file-container allocation shortcut that wrote plaintext zero sectors at 128 MiB intervals, preserving plausible deniability.
+ * Reported by https://github.com/vastblast 
+ * Regression introduced in 1.26.6
+ * CVE-2026-54073
+ * Harden Windows driver input validation and crash dump filter handling (GH PR #1590).
+ * Improve driver I/O handling, including safer request completion, ordered volume flush barriers, and better VERIFY/TRIM validation.
+ * Fix PBKDF XSTATE cleanup and add Win64 unwind metadata for AES assembly.
+ * Speed up mounting when KDF autodetection is selected.
+ * Allow selecting which KDF algorithms are included in the benchmark dialog.
+ * Allow canceling long mount operations from the wait dialog and with the new /cancelmount CLI switch, including auto-mount scans.
+ * Add support for new Microsoft UEFI CA 2023 signed EFI bootloaders while preserving Microsoft UEFI CA 2011 support.
+ * Improve EFI system encryption repair and upgrade handling, including stuck decryption finalization, Post-OOBE repair, loader restoration verification, and clearer missing-loader reporting.
+ * Fix EFI DcsProp rewrite handling.
+ * Fix ghost drive letter after command line unmount (GH #337, GH #1426).
+ * Fix favorite volume mount race.
+ * Validate PIM when changing only the KDF.
+ * Fix elevated COM format drive validation and device path normalization (GH #1670).
+ * Fix ReFS formatting during volume creation.
+ * Fix MSI traveler disk creation with WHQL-signed drivers, ARM64 MSI build, Start Menu folder upgrades, and discovery of newer SDK MSI tools.
+ * Add CLI switch /protectScreen to allow disabling screen protection in portable mode (cf documentation).
+ * Add argument to CLI switch /protectMemory to allow disabling memory protection in portable mode (cf documentation).
+ * Add setting and CLI switch /enableIME to allow enabling Input Method Editor (IME) in Secure Desktop.
+ * Use tab control for VeraCrypt preferences to reduce clutter and size of the dialog.
+ * Provide VeraCrypt C/C++ SDK for creating volumes (https://github.com/veracrypt/VeraCrypt-SDK).
+ * Update LZMA SDK to version 26.01.
+ * Linux:
+ * Update Ubuntu 25.04 dependency to require libwxgtk3.2-1t64 package.
+ * Add support for building against FUSE3.
+ * Add in-kernel NTFS driver selection for NTFS mounts, including --filesystem=kernel-ntfs and -m kernelntfs.
+ * --filesystem=ntfs3 now pins the kernel ntfs3 driver and bypasses mount helpers such as mount.ntfs3.
+ * Fix AppImage portability and language loading, bundle a matching FUSE library, and allow AppImage file name to start with "veracrypt" in any case.
+ * Suppress redundant "already running" dialog and store the GUI instance lock under XDG paths.
+ * Add emergency cleanup for stale unmounts.
+ * Parallelize header KDF autodetection.
+ * Honor nokernelcrypto during external formatting.
+ * On WSL, open mounted volumes using Windows Explorer.
+ * Add support for reproducible Linux builds, including SOURCE_DATE_EPOCH handling, DEB/RPM packages, and Arch package builds.
+ * Add OpenWrt package build and QEMU test scripts.
+ * Fix CMake 4 compatibility, CentOS 6 GCC 4.4 builds, and wxWidgets-related build issues.
+ * Linux and macOS:
+ * Fix initial width of columns in main UI.
+ * Enable Quick Format for normal file containers. The container is sized with ftruncate(), so the host filesystem may keep regions unwritten or sparse until data is written to them.
+ * Fix hidden volume size estimation for exFAT outer volumes.
+ * Fix hidden volume FAT size limit handling.
+ * Fix erroneous 2 TiB limit for hidden file containers in GUI wizard.
+ * Show volume creation finalization stages.
+ * Collect mouse entropy from nested controls in the volume creation wizard.
+ * Fix remaining wxWidgets sizer flags.
+ * macOS:
+ * Use SMB backend for FUSE-T auxiliary mounts and improve FUSE-T SMB metadata handling and mount stability.
+ * Recover mounted volume mount points.
+ * Validate format wizard device targets and block partitioned whole-disk alias bypasses.
+ * Run APFS formatter elevated when needed and prepare APFS formatter device aliases.
+ * Force fresh exFAT layout when formatting volumes.
+ * Fix Command-A in password fields.
+ * Link against wxWidgets 3.2.10 and allow overriding the deployment target.
+ * BSD:
+ * FreeBSD: link static wxWidgets builds with iconv.
+ * OpenBSD: fix device-hosted volume sizing, honor doas user for mount ownership and FUSE access, and fix CLI build and PCSC exit handling.
+
+## Warning paragraph from the same page
+
+Warning to users who created hidden volumes inside file containers using VeraCrypt 1.26.6 through 1.26.28: 
+A security issue fixed in VeraCrypt 1.26.29 may affect the plausible deniability of these hidden volumes. If you rely on plausible deniability, you should recreate the affected outer file container and its hidden volume using VeraCrypt 1.26.29 or later, then securely erase the old container.
+1.26.29 (June 9th, 2026):
+ * All OSes:
+ * Add Argon2id as an alternative memory-hard KDF for non-system volumes.
+ * Use
+
+## Trim Operation (https://veracrypt.io/en/Trim%20Operation.html)
+
+For non-system volumes, trim is blocked by default. Users can enable trim through VeraCrypt's interface by navigating to "Settings -> Performance/Driver Configuration" and checking the option "Allow TRIM command for non-system SSD partition/drive." For system encryption , trim is enabled by default (unless a hidden operating system is running). Users can disable trim by navigating to "System -> Settings" and checking the option "Block TRIM command on system partition/drive." Under Linux, VeraCrypt does not block the trim operation on volumes using the native Linux kernel cryptographic services, which is the default setting. To block TRIM on Linux, users should either enable the "do not use kernel cryptographic services" option in VeraCrypt's Preferences (applicable only to volumes mounted afterward) or use the --mount-options=nokernelcrypto switch in the command line when mounting. Under macOS, VeraCrypt does not support the trim operation. Therefore, trim is always blocked on all volumes. In cases where trim operations occur, the adversary will be able to tell which sectors contain free space (and may be able to use this information for further analysis and attacks) and plausible deniability may be negatively affected. In order to avoid these issues, users should either disable trim in VeraCrypt settings as previously described or make sure VeraCrypt volumes are not located on drives that use the trim operation. To find out whether a device uses the trim operation, please refer to documentation supplied with the device or contact the vendor/manufacturer.
