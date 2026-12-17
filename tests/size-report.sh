@@ -4,10 +4,10 @@ set -euo pipefail
 iso=$1; w=$2; mkdir -p "$w/sz"; cd "$w/sz"
 echo "ISO:        $(stat -c %s "$iso") bytes = $(( $(stat -c %s "$iso") / 1048576 )) MiB"
 xorriso -osirrox on -indev "$iso" -extract /live /w/sz/live >/dev/null 2>&1
-for f in live/filesystem.squashfs live/initrd.img live/vmlinuz; do printf '%-26s %10d bytes = %6.1f MiB\n' "$f" "$(stat -c %s "$f")" "$(echo "$(stat -c %s "$f") / 1048576" | bc -l 2>/dev/null || echo 0)"; done
+for f in live/filesystem.squashfs live/initrd.img live/vmlinuz; do b=$(stat -c %s "$f"); printf '%-26s %10d bytes = %d.%d MiB\n' "$f" "$b" $((b / 1048576)) $((b % 1048576 * 10 / 1048576)); done
 file live/initrd.img 2>/dev/null | head -1 || true
 unsquashfs -s live/filesystem.squashfs | grep -E 'Compression|Block size|Filesystem size|Number of inodes' || true
-rm -rf sq; unsquashfs -d sq -f live/filesystem.squashfs var/lib/dpkg/status boot lib/modules >/dev/null 2>&1 || true
+rm -rf sq; unsquashfs -d sq -f live/filesystem.squashfs var/lib/dpkg/status boot usr/lib/modules >/dev/null 2>&1 || true
 echo "kernel/initrd inside the squashfs /boot: $(ls sq/boot 2>/dev/null | wc -l) files (0 expected: config/rootfs/excludes)"
 echo "kernel modules (uncompressed tree): $(du -sm sq/usr/lib/modules 2>/dev/null | cut -f1) MiB"
 echo "installed packages: $(grep -c '^Package:' sq/var/lib/dpkg/status) (dpkg status), manifest lines: $(wc -l < live/filesystem.packages)"
