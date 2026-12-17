@@ -1,95 +1,163 @@
 #!/usr/bin/env bash
 # vcnvme - NVMe secure erase + VeraCrypt (console) helper.
 #
-#   vcnvme                       wizard: pick a disk -> erase -> volume -> mount
-#   vcnvme list                  disks and their state
-#   vcnvme info   DISK           model, serial, what the disk can do (sanitize/format/TRIM)
-#   vcnvme erase  DISK [--method auto|block|crypto|overwrite|format|format-crypto|discard]
-#   vcnvme create DISK [--keyfile F] [--pim N] [--hash H] [--encryption E] [--fs ext4|none] [--label L]
-#   vcnvme mount  DISK [MNT] [--keyfile F] [--pim N] [--fs auto|ext4] [--ro]
-#   vcnvme umount [MNT|DISK]     without an argument: all VeraCrypt volumes
-#   vcnvme passwd DISK [--keyfile F]  change password / PIM / keyfiles (interactive)
-#   vcnvme check  DISK           stealth check: signatures, partitions, entropy
-#   vcnvme status                mounted volumes and dm tables
+# One self-contained script: copy it anywhere and run it as root. It needs the
+# standard disk utilities (lsblk, wipefs, blockdev, ...) and, depending on the
+# command, nvme-cli and the VeraCrypt console binary.
 #
-# DISK: nvme0n1, /dev/nvme0n1, nvme0, sdb, /dev/disk/by-id/... (whole disks only).
-# Everything that destroys data requires typing the disk's serial number.
-# Writes are refused on read-only disks (forensic boot entry); lift with: disk-rw /dev/X
+# Usage and the list of commands: vcnvme --help
+#
+# Safety model:
+#   - every command that destroys data requires typing the disk's serial number;
+#   - busy disks (mounted, swap, holders, VeraCrypt-mounted, root) are refused;
+#   - read-only disks (forensic boot entry) are refused before anything is asked;
+#   - only whole disks are accepted, never partitions.
+#
+# Exit codes:
+#   0  success
+#   1  any error, refusal, failed confirmation or cancelled question
+#      (usage errors included; the message goes to stderr)
 set -euo pipefail
 umask 077
-VERSION=1.1.0
 
-DEF_MNT=/mnt/vault
-DEF_PIM=0            # 0 = default (for Argon2id this is PIM 12: 416 MiB, 6 iterations)
-DEF_HASH=Argon2id
-DEF_ENC=AES
-DEF_FS=ext4
-DEF_LABEL=vault
+readonly PROG=vcnvme
+readonly VERSION=1.2.0
 
-if [ -t 1 ]; then R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; B=$'\e[1m'; N=$'\e[0m'; else R='' G='' Y='' B='' N=''; fi
-die()  { printf '%sError:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
-warn() { printf '%sWarning:%s %s\n' "$Y" "$N" "$*" >&2; }
-info() { printf '%s==>%s %s\n' "$G" "$N" "$*"; }
-run()  { printf '%s+ %s%s\n' "$B" "$*" "$N"; "$@"; }
-ask_yes() { local a; read -r -p "$1 [y/N] " a; [[ $a == [yY]* ]]; }
+readonly DEF_MNT=/mnt/vault
+readonly DEF_PIM=0            # 0 = default (for Argon2id this is PIM 12: 416 MiB, 6 iterations)
+readonly DEF_HASH=Argon2id
+readonly DEF_ENC=AES
+readonly DEF_FS=ext4
+readonly DEF_LABEL=vault
+
+if [ -t 1 ]; then
+	RED=$'\e[31m'; GREEN=$'\e[32m'; YELLOW=$'\e[33m'; BOLD=$'\e[1m'; RESET=$'\e[0m'
+else
+	RED=''; GREEN=''; YELLOW=''; BOLD=''; RESET=''
+fi
+
+# ----------------------------------------------------------------- output --
+die()  { printf '%s%s:%s %s\n' "$RED" "$PROG" "$RESET" "$*" >&2; exit 1; }
+warn() { printf '%s%s: warning:%s %s\n' "$YELLOW" "$PROG" "$RESET" "$*" >&2; }
+info() { printf '%s==>%s %s\n' "$GREEN" "$RESET" "$*"; }
+run()  { printf '%s+ %s%s\n' "$BOLD" "$*" "$RESET"; "$@"; }
+
+usage() {
+	cat <<'EOF'
+vcnvme - NVMe secure erase + VeraCrypt (console) helper.
+
+  vcnvme                       wizard: pick a disk -> erase -> volume -> mount
+  vcnvme list                  disks and their state
+  vcnvme info   DISK           model, serial, what the disk can do (sanitize/format/TRIM)
+  vcnvme erase  DISK [--method auto|block|crypto|overwrite|format|format-crypto|discard]
+  vcnvme create DISK [--keyfile F] [--pim N] [--hash H] [--encryption E] [--fs ext4|none] [--label L]
+  vcnvme mount  DISK [MNT] [--keyfile F] [--pim N] [--fs auto|ext4] [--ro]
+  vcnvme umount [MNT|DISK]     without an argument: all VeraCrypt volumes
+  vcnvme passwd DISK [--keyfile F]  change password / PIM / keyfiles (interactive)
+  vcnvme check  DISK           stealth check: signatures, partitions, entropy
+  vcnvme status                mounted volumes and dm tables
+  vcnvme --help | --version
+
+DISK: nvme0n1, /dev/nvme0n1, nvme0, sdb, /dev/disk/by-id/... (whole disks only).
+Everything that destroys data requires typing the disk's serial number.
+Writes are refused on read-only disks (forensic boot entry); lift with: disk-rw /dev/X
+EOF
+}
+
+ask_yes()   { local answer; read -r -p "$1 [y/N] " answer; [[ $answer == [yY]* ]]; }
 need_root() { [ "$(id -u)" -eq 0 ] || die "root privileges required (run as root)"; }
 need_cmd()  { local c; for c; do command -v "$c" >/dev/null || die "command not found: $c"; done; }
 
+# ------------------------------------------------------- small utilities ---
+# The password lives only in this variable (never on a command line).
 PASS=
-trap 'PASS=; PASS2=' EXIT
+# Set by confirm_destroy: the disk the user already confirmed in this run.
+CONFIRMED=
+
+# pad TEXT WIDTH: left-align by characters (printf counts bytes, multibyte characters are wider)
+pad() { local s=${1:0:$2}; printf '%s%*s' "$s" $(( $2 - ${#s} )) ''; }
+# kv KEY VALUE [WIDTH]: one indented "key  value" line
+kv() { printf '  %s %s\n' "$(pad "$1" "${3:-12}")" "$2"; }
+# yes_no N: "yes" when N is non-zero
+yes_no() { if (( $1 )); then echo yes; else echo no; fi; }
+# lsblk_field COLUMN DEV: one lsblk column of a whole device, trimmed
+lsblk_field() { lsblk -dno "$1" "$2" 2>/dev/null | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+# is_readonly DEV: block-level read-only flag (blockdev --getro)
+is_readonly() { [ "$(blockdev --getro "$1" 2>/dev/null || echo 0)" = 1 ]; }
 
 # vc_mounted DEV: rc 0 if a VeraCrypt volume on DEV is mounted.
 # Never "cmd | grep -q" here: with pipefail an early grep exit = SIGPIPE = false "no".
-vc_mounted() { local l; l=$(veracrypt -t -l 2>/dev/null || true); awk -v d="$1" '$2==d{f=1} END{exit !f}' <<<"$l"; }
-
-# ---------------------------------------------------------------- disks ----
-# resolve_disk ARG -> prints /dev/NAME of a whole disk (NVMe namespace or sdX)
-resolve_disk() {
-	local a=$1 p name
-	case $a in /*) p=$a ;; *) p=/dev/$a ;; esac
-	p=$(readlink -f -- "$p") || die "no such device: $a"
-	name=${p#/dev/}
-	if [[ -c $p && $name =~ ^nvme[0-9]+$ ]]; then          # controller -> its namespace
-		local ns=( /sys/class/nvme/"$name"/nvme*n* )
-		ns=( "${ns[@]##*/}" )
-		local real=() n
-		for n in "${ns[@]}"; do [[ $n =~ ^nvme[0-9]+n[0-9]+$ ]] && real+=( "$n" ); done
-		[ "${#real[@]}" -eq 1 ] || die "$name has ${#real[@]} namespaces; specify one (for example ${name}n1)"
-		name=${real[0]}; p=/dev/$name
-	fi
-	[ -b "$p" ] || die "$a is not a block device"
-	[ "$(lsblk -dno TYPE "$p" 2>/dev/null)" = disk ] || die "$a is not a whole disk (a partition?). Give the whole disk, for example nvme0n1 or sdb"
-	printf '%s\n' "$p"
+vc_mounted() {
+	local listing
+	listing=$(veracrypt -t -l 2>/dev/null || true)
+	awk -v d="$1" '$2==d{f=1} END{exit !f}' <<<"$listing"
 }
 
-is_nvme()  { [[ ${1#/dev/} =~ ^nvme[0-9]+n[0-9]+$ ]]; }
+# vc_mapper_of DEV: the /dev/mapper/veracryptN device of the mounted volume on DEV
+vc_mapper_of() {
+	local listing
+	listing=$(veracrypt -t -l "$1" 2>/dev/null || true)
+	awk -v d="$1" '$2==d && !f {print $3; f=1}' <<<"$listing"
+}
+
+# ------------------------------------------------------------------ disks --
+# resolve_disk ARG -> prints /dev/NAME of a whole disk (NVMe namespace or sdX)
+resolve_disk() {
+	local arg=$1 path name n
+	local -a namespaces=() found=()
+	case $arg in /*) path=$arg ;; *) path=/dev/$arg ;; esac
+	path=$(readlink -f -- "$path") || die "no such device: $arg"
+	name=${path#/dev/}
+	if [[ -c $path && $name =~ ^nvme[0-9]+$ ]]; then          # controller -> its namespace
+		namespaces=( /sys/class/nvme/"$name"/nvme*n* )
+		namespaces=( "${namespaces[@]##*/}" )
+		for n in "${namespaces[@]}"; do
+			[[ $n =~ ^nvme[0-9]+n[0-9]+$ ]] && found+=( "$n" )
+		done
+		[ "${#found[@]}" -eq 1 ] || die "$name has ${#found[@]} namespaces; specify one (for example ${name}n1)"
+		name=${found[0]}; path=/dev/$name
+	fi
+	[ -b "$path" ] || die "$arg is not a block device"
+	[ "$(lsblk -dno TYPE "$path" 2>/dev/null)" = disk ] \
+		|| die "$arg is not a whole disk (a partition?). Give the whole disk, for example nvme0n1 or sdb"
+	printf '%s\n' "$path"
+}
+
+is_nvme() { [[ ${1#/dev/} =~ ^nvme[0-9]+n[0-9]+$ ]]; }
+
 # nvme_ctrl NS_DEV -> controller char device (/dev/nvmeN); with native NVMe multipath
 # /sys/block/nvmeXnY/device points to the subsystem, so use the hidden path nvmeXcZnY.
 # Falls back to the namespace device itself (admin commands work through it too).
 nvme_ctrl() {
-	local name=${1#/dev/} d s ns h
-	d=$(basename "$(readlink -f "/sys/block/$name/device")")
-	if [[ $d =~ ^nvme[0-9]+$ ]] && [ -c "/dev/$d" ]; then echo "/dev/$d"; return; fi
-	s=${name#nvme}; s=${s%%n*}; ns=${name##*n}
-	for h in /sys/block/nvme"${s}"c*n"${ns}"; do
-		[ -e "$h" ] || continue
-		h=${h##*/}; h=${h#nvme"${s}"c}; h=/dev/nvme${h%%n*}
-		[ -c "$h" ] && { echo "$h"; return; }
+	local name=${1#/dev/} dev subsys nsid hidden
+	dev=$(basename "$(readlink -f "/sys/block/$name/device")")
+	if [[ $dev =~ ^nvme[0-9]+$ ]] && [ -c "/dev/$dev" ]; then echo "/dev/$dev"; return; fi
+	subsys=${name#nvme}; subsys=${subsys%%n*}; nsid=${name##*n}
+	for hidden in /sys/block/nvme"${subsys}"c*n"${nsid}"; do
+		[ -e "$hidden" ] || continue
+		hidden=${hidden##*/}; hidden=${hidden#nvme"${subsys}"c}; hidden=/dev/nvme${hidden%%n*}
+		[ -c "$hidden" ] && { echo "$hidden"; return; }
 	done
 	echo "/dev/$name"
 }
-field()    { lsblk -dno "$1" "$2" 2>/dev/null | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
-# pad TEXT WIDTH: left-align by characters (printf counts bytes, multibyte characters are wider)
-kv()       { printf '  %s %s\n' "$(pad "$1" "${3:-12}")" "$2"; }
-pad()      { local s=${1:0:$2}; printf '%s%*s' "$s" $(( $2 - ${#s} )) ''; }
+
+# usb_bridge_id DISK -> "vid:pid" of the USB device behind DISK, if any
+usb_bridge_id() {
+	local dir
+	dir=$(readlink -f "/sys/block/${1#/dev/}/device")
+	while [ "$dir" != / ] && [ -n "$dir" ]; do
+		[ -r "$dir/idVendor" ] && { echo "$(cat "$dir/idVendor"):$(cat "$dir/idProduct")"; return; }
+		dir=$(dirname "$dir")
+	done
+}
 
 # busy_reason DISK -> prints why the disk must not be touched (rc 0 = busy)
 busy_reason() {
-	local dev=$1 name=${1#/dev/} m h root_src
-	m=$(lsblk -nro MOUNTPOINTS "$dev" 2>/dev/null | grep -v '^$' | tr '\n' ' ' || true)
-	[ -n "$m" ] && { echo "mounted or swap: $m"; return 0; }
-	for h in /sys/block/"$name"/holders/* /sys/block/"$name"/"$name"*/holders/*; do
-		[ -e "$h" ] && { echo "in use by device ${h##*/} (dm-crypt/LVM/RAID/VeraCrypt)"; return 0; }
+	local dev=$1 name=${1#/dev/} mounts holder root_src
+	mounts=$(lsblk -nro MOUNTPOINTS "$dev" 2>/dev/null | grep -v '^$' | tr '\n' ' ' || true)
+	[ -n "$mounts" ] && { echo "mounted or swap: $mounts"; return 0; }
+	for holder in /sys/block/"$name"/holders/* /sys/block/"$name"/"$name"*/holders/*; do
+		[ -e "$holder" ] && { echo "in use by device ${holder##*/} (dm-crypt/LVM/RAID/VeraCrypt)"; return 0; }
 	done
 	if command -v veracrypt >/dev/null && vc_mounted "$dev"; then
 		echo "a VeraCrypt volume is mounted on it"; return 0
@@ -101,240 +169,197 @@ busy_reason() {
 	return 1
 }
 
-show_disk() {
-	local dev=$1
-	local k v
-	while IFS='|' read -r k v; do printf '  %s %s\n' "$(pad "$k" 12)" "$v"; done <<-EOF2
-	Device:|$dev
-	Model:|$(field MODEL "$dev")
-	Serial:|$(field SERIAL "$dev")
-	Size:|$(field SIZE "$dev")
-	Bus:|$(field TRAN "$dev")
-	Sector:|$(field LOG-SEC "$dev") / $(field PHY-SEC "$dev") bytes (logical/physical)
-	EOF2
+refuse_busy() {
+	local reason
+	if reason=$(busy_reason "$1"); then die "$1 must not be touched: $reason"; fi
 }
 
-# confirm_destroy DISK WHAT - the user must type the serial (or the disk name)
-CONFIRMED=
+# refuse_readonly DISK: every write command would fail on a read-only disk (forensic boot entry
+# or a write-protected medium); say so before asking anything.
+refuse_readonly() {
+	is_readonly "$1" && die "$1 is read-only (forensic boot entry or write-protected). To allow writing to this one disk run: disk-rw $1"
+	return 0
+}
+
+show_disk() {
+	local dev=$1 key value
+	while IFS='|' read -r key value; do
+		kv "$key" "$value"
+	done <<-EOF
+	Device:|$dev
+	Model:|$(lsblk_field MODEL "$dev")
+	Serial:|$(lsblk_field SERIAL "$dev")
+	Size:|$(lsblk_field SIZE "$dev")
+	Bus:|$(lsblk_field TRAN "$dev")
+	Sector:|$(lsblk_field LOG-SEC "$dev") / $(lsblk_field PHY-SEC "$dev") bytes (logical/physical)
+	EOF
+}
+
+# confirm_destroy DISK WHAT: the user must type the serial (or the device name when there is none)
 confirm_destroy() {
 	local dev=$1 what=$2 serial want got
 	[ "$CONFIRMED" = "$dev" ] && return 0
 	echo
-	printf '%s%s ALL DATA ON THIS DISK WILL BE DESTROYED IRREVERSIBLY.%s\n' "$R" "$what:" "$N"
+	printf '%s%s ALL DATA ON THIS DISK WILL BE DESTROYED IRREVERSIBLY.%s\n' "$RED" "$what:" "$RESET"
 	show_disk "$dev"
-	serial=$(field SERIAL "$dev")
-	if [ -n "$serial" ]; then want=$serial; read -r -p "Type the disk serial number to confirm: " got
-	else want=${dev#/dev/}; read -r -p "Serial unknown. Type the device name (${want}) to confirm: " got
+	serial=$(lsblk_field SERIAL "$dev")
+	if [ -n "$serial" ]; then
+		want=$serial
+		read -r -p "Type the disk serial number to confirm: " got
+	else
+		want=${dev#/dev/}
+		read -r -p "Serial unknown. Type the device name (${want}) to confirm: " got
 	fi
 	[ "$got" = "$want" ] || die "confirmation did not match - nothing was done"
 	CONFIRMED=$dev
 }
 
-refuse_busy() { local r; if r=$(busy_reason "$1"); then die "$1 must not be touched: $r"; fi; }
-
-# refuse_readonly DISK: every write command would fail on a read-only disk (forensic boot entry
-# or a write-protected medium); say so before asking anything.
-refuse_readonly() {
-	local ro; ro=$(blockdev --getro "$1" 2>/dev/null || echo 0)
-	[ "$ro" != 1 ] || die "$1 is read-only (forensic boot entry or write-protected). To allow writing to this one disk run: disk-rw $1"
+# ------------------------------------------------------------------- nvme --
+# to_int TEXT: integer value of TEXT (decimal or 0x..); empty = 0
+to_int() { local v=${1//[[:space:]]/}; [ -n "$v" ] || v=0; printf '%d' "$((v))"; }
+# nvme_field SUBCOMMAND DEV FIELD: value of one "field : value" line of `nvme SUBCOMMAND DEV`
+nvme_field() {
+	nvme "$1" "$2" 2>/dev/null |
+		awk -F: -v k="$3" '{f=$1; gsub(/[ \t]/,"",f)} f==k {gsub(/[ \t]/,"",$2); print $2; exit}'
 }
-
-# ---------------------------------------------------------------- nvme -----
-num() { local v=${1//[[:space:]]/}; [ -n "$v" ] || v=0; printf '%d' "$((v))"; }
-idf() { nvme "$1" "$2" 2>/dev/null | awk -F: -v k="$3" '{f=$1; gsub(/[ \t]/,"",f)} f==k {gsub(/[ \t]/,"",$2); print $2; exit}'; }
-sanicap() { num "$(idf id-ctrl "$1" sanicap)"; }
-fna()     { num "$(idf id-ctrl "$1" fna)"; }
-cur_lbaf() { local f; f=$(num "$(idf id-ns "$1" flbas)"); echo $(( (f & 0xF) | (((f >> 5) & 0x3) << 4) )); }
+nvme_sanicap() { to_int "$(nvme_field id-ctrl "$1" sanicap)"; }
+nvme_fna()     { to_int "$(nvme_field id-ctrl "$1" fna)"; }
+nvme_current_lbaf() {
+	local flbas
+	flbas=$(to_int "$(nvme_field id-ns "$1" flbas)")
+	echo $(( (flbas & 0xF) | (((flbas >> 5) & 0x3) << 4) ))
+}
+# nvme_supports_force SUBCOMMAND: rc 0 if this nvme-cli has --force for SUBCOMMAND
+nvme_supports_force() {
+	local help
+	help=$(nvme "$1" --help 2>&1 || true)
+	[[ $help == *--force* ]]
+}
 
 # sanitize_state CTRL -> "SSTAT SPROG" (SSTAT already masked to bits 2:0)
 sanitize_state() {
-	local out st pr
+	local out status progress
 	out=$(nvme sanitize-log "$1" 2>/dev/null) || return 1
-	st=$(printf '%s\n' "$out" | sed -n 's/.*(SSTAT)[^:]*:[[:space:]]*\([0-9a-fA-Fx]*\).*/\1/p' | head -n1)
-	pr=$(printf '%s\n' "$out" | sed -n 's/.*(SPROG)[^:]*:[[:space:]]*\([0-9a-fA-Fx]*\).*/\1/p' | head -n1)
-	[ -n "$st" ] || return 1
-	echo "$(( $(num "$st") & 7 )) $(num "${pr:-0}")"
+	status=$(printf '%s\n' "$out" | sed -n 's/.*(SSTAT)[^:]*:[[:space:]]*\([0-9a-fA-Fx]*\).*/\1/p' | head -n1)
+	progress=$(printf '%s\n' "$out" | sed -n 's/.*(SPROG)[^:]*:[[:space:]]*\([0-9a-fA-Fx]*\).*/\1/p' | head -n1)
+	[ -n "$status" ] || return 1
+	echo "$(( $(to_int "$status") & 7 )) $(to_int "${progress:-0}")"
 }
 
 wait_sanitize() {
-	local ctrl=$1 st pr
+	local ctrl=$1 status progress
 	info "waiting for sanitize to finish (Ctrl+C is safe - the disk completes the erase anyway)"
 	while :; do
-		read -r st pr < <(sanitize_state "$ctrl") || die "cannot read the sanitize log"
-		case $st in
-			2) printf '\r   done: %3d %%' $(( pr * 100 / 65536 )); sleep 2 ;;
+		read -r status progress < <(sanitize_state "$ctrl") || die "cannot read the sanitize log"
+		case $status in
+			2) printf '\r   done: %3d %%' $(( progress * 100 / 65536 )); sleep 2 ;;
 			1|4) printf '\r   done: 100 %%\n'; info "sanitize finished successfully"; return 0 ;;
 			3) echo; die "the disk reported: sanitize failed (SSTAT=3)" ;;
-			*) echo; die "unexpected sanitize state: SSTAT=$st" ;;
+			*) echo; die "unexpected sanitize state: SSTAT=$status" ;;
 		esac
 	done
 }
 
-has_force() { local h; h=$(nvme "$1" --help 2>&1 || true); [[ $h == *--force* ]]; }
-
-method_supported() {   # method_supported CTRL METHOD
-	local sc fn; sc=$(sanicap "$1"); fn=$(fna "$1")
+# method_supported CTRL METHOD: rc 0 if the controller supports the erase method
+method_supported() {
+	local sanicap fna
+	sanicap=$(nvme_sanicap "$1"); fna=$(nvme_fna "$1")
 	case $2 in
-		block) (( sc & 2 )) ;; crypto) (( sc & 1 )) ;; overwrite) (( sc & 4 )) ;;
-		format-crypto) (( fn & 4 )) ;; format|discard) return 0 ;;
+		block) (( sanicap & 2 )) ;;
+		crypto) (( sanicap & 1 )) ;;
+		overwrite) (( sanicap & 4 )) ;;
+		format-crypto) (( fna & 4 )) ;;
+		format|discard) return 0 ;;
 		*) die "unknown method: $2 (auto|block|crypto|overwrite|format|format-crypto|discard)" ;;
 	esac
 }
 
-nvme_methods() {   # prints supported methods in auto order
-	local ctrl=$1 sc fn
-	sc=$(sanicap "$ctrl"); fn=$(fna "$ctrl")
-	(( sc & 2 )) && echo block
-	(( sc & 1 )) && echo crypto
-	(( fn & 4 )) && echo format-crypto
+# nvme_methods CTRL: the supported methods in the order "auto" tries them
+nvme_methods() {
+	local sanicap fna
+	sanicap=$(nvme_sanicap "$1"); fna=$(nvme_fna "$1")
+	(( sanicap & 2 )) && echo block
+	(( sanicap & 1 )) && echo crypto
+	(( fna & 4 )) && echo format-crypto
 	echo format
 	echo discard
 }
 
-# ---------------------------------------------------------------- commands -
-cmd_list() {
-	local name dev st
-	printf '%s%s %s %s %s %s %s%s\n' "$B" "$(pad DISK 10)" "$(pad SIZE 8)" "$(pad BUS 5)" "$(pad MODEL 28)" "$(pad SERIAL 22)" STATE "$N"
-	for name in $(lsblk -dnro NAME,TYPE | awk '$2=="disk"{print $1}'); do
-		case $name in loop*|zram*|sr*|ram*) continue ;; esac
-		dev=/dev/$name
-		if st=$(busy_reason "$dev"); then st="${R}busy: $st${N}"; else st="${G}free${N}"; fi
-		printf '%s %s %s %s %s %s\n' "$(pad "$name" 10)" "$(pad "$(field SIZE "$dev")" 8)" "$(pad "$(field TRAN "$dev")" 5)" \
-			"$(pad "$(field MODEL "$dev")" 28)" "$(pad "$(field SERIAL "$dev")" 22)" "$st"
-	done
-}
-
-usb_bridge() {   # prints "vid:pid" of the USB device behind sdX, if any
-	local d; d=$(readlink -f "/sys/block/${1#/dev/}/device")
-	while [ "$d" != / ] && [ -n "$d" ]; do
-		[ -r "$d/idVendor" ] && { echo "$(cat "$d/idVendor"):$(cat "$d/idProduct")"; return; }
-		d=$(dirname "$d")
-	done
-}
-
-cmd_info() {
-	local dev; dev=$(resolve_disk "$1")
-	info "disk"; show_disk "$dev"
-	local r; if r=$(busy_reason "$dev"); then warn "busy: $r"; fi
-	kv "TRIM:" "$( [ "$(field DISC-MAX "$dev")" = 0B ] && echo 'not supported' || echo "yes (DISC-MAX $(field DISC-MAX "$dev"))")"
-	kv "Partitions:" "$(lsblk -nro NAME "$dev" | tail -n +2 | tr '\n' ' ')"
-	kv "Signatures:" "$(wipefs -n "$dev" 2>/dev/null | awk 'NR>1{print $4}' | tr '\n' ' ')"
-	if is_nvme "$dev"; then
-		need_cmd nvme
-		local ctrl sc fn; ctrl=$(nvme_ctrl "$dev"); sc=$(sanicap "$ctrl"); fn=$(fna "$ctrl")
-		info "NVMe ($ctrl)"
-		yn() { (( $1 )) && echo yes || echo no; }
-		kv "Sanitize Block Erase:" "$(yn $((sc & 2)))" 26
-		kv "Sanitize Crypto Erase:" "$(yn $((sc & 1)))" 26
-		kv "Sanitize Overwrite:" "$(yn $((sc & 4)))" 26
-		kv "Format + Crypto Erase:" "$(yn $((fn & 4)))" 26
-		kv "Namespaces:" "$(nvme list-ns "$ctrl" 2>/dev/null | grep -c ':0x[0-9a-fA-F]' || true)" 26
-		kv "Current LBA format:" "$(cur_lbaf "$dev")" 26
-		nvme id-ns -H "$dev" 2>/dev/null | grep -E '^LBA Format' | sed 's/^/  /' || true
-		local st pr; if read -r st pr < <(sanitize_state "$ctrl"); then
-			kv "Last sanitize:" "$(case $st in 0) echo never run;; 1|4) echo succeeded;; 2) echo "in progress ($(( pr*100/65536 )) %)";; 3) echo failed;; *) echo "?";; esac)" 26
-		fi
-		echo "  Default method (auto): $(nvme_methods "$ctrl" | head -n1)"
+# ------------------------------------------------------------------ erase --
+check_readback() {
+	local dev=$1
+	if cmp -s -n 1048576 "$dev" /dev/zero; then
+		echo "  first 1 MiB: zeros"
+	elif cmp -s -n 1048576 "$dev" <(tr '\0' '\377' < /dev/zero); then
+		echo "  first 1 MiB: 0xFF"
 	else
-		local br; br=$(usb_bridge "$dev" || true)
-		info "not an NVMe device${br:+ (USB $br)}"
-		echo "  NVMe commands (sanitize/format) do not pass through a USB adapter."
-		echo "  Available: discard (TRIM, if the adapter passes it). For hardware erase,"
-		echo "  put the drive directly into an M.2 slot and run: vcnvme erase nvmeXn1"
+		echo "  first 1 MiB: not zeros (normal after Crypto Erase / discard without DLFEAT)"
 	fi
 }
 
-check_readback() {
-	local dev=$1
-	if cmp -s -n 1048576 "$dev" /dev/zero; then echo "  first 1 MiB: zeros"
-	elif cmp -s -n 1048576 "$dev" <(tr '\0' '\377' < /dev/zero); then echo "  first 1 MiB: 0xFF"
-	else echo "  first 1 MiB: not zeros (normal after Crypto Erase / discard without DLFEAT)"; fi
-}
-
 wipe_signatures() {
-	local dev=$1 p
-	for p in $(lsblk -nro NAME "$dev" | tail -n +2); do wipefs -a -q "/dev/$p" 2>/dev/null || true; done
+	local dev=$1 part
+	for part in $(lsblk -nro NAME "$dev" | tail -n +2); do wipefs -a -q "/dev/$part" 2>/dev/null || true; done
 	run wipefs -a "$dev"
 	blockdev --rereadpt "$dev" 2>/dev/null || partx -d "$dev" 2>/dev/null || true
 	udevadm settle 2>/dev/null || true
 	[ "$(lsblk -nro NAME "$dev" | wc -l)" -eq 1 ] || die "the kernel still sees partitions on $dev; reconnect the disk and retry"
 }
 
-do_method() {   # do_method DISK METHOD -> rc 0 ok, 2 not supported/failed (try next)
-	local dev=$1 m=$2 ctrl lbaf force=()
-	case $m in
+# run_erase_method DISK METHOD -> rc 0 ok, 2 not supported/failed (the caller may try the next one)
+run_erase_method() {
+	local dev=$1 method=$2 ctrl lbaf sanact ses
+	local -a force=()
+	case $method in
 		block|crypto|overwrite)
 			ctrl=$(nvme_ctrl "$dev")
-			local act; case $m in block) act=2 ;; crypto) act=4 ;; overwrite) act=3 ;; esac
-			has_force sanitize && force=(--force)
-			run nvme sanitize "$ctrl" --sanact="$act" "${force[@]}" || return 2
+			case $method in block) sanact=2 ;; crypto) sanact=4 ;; overwrite) sanact=3 ;; esac
+			nvme_supports_force sanitize && force=(--force)
+			run nvme sanitize "$ctrl" --sanact="$sanact" "${force[@]}" || return 2
 			wait_sanitize "$ctrl"
 			nvme ns-rescan "$ctrl" 2>/dev/null || true ;;
 		format|format-crypto)
-			lbaf=$(cur_lbaf "$dev")
-			has_force format && force=(--force)
-			run nvme format "$dev" --lbaf="$lbaf" --ses="$( [ "$m" = format ] && echo 1 || echo 2)" "${force[@]}" || return 2
+			lbaf=$(nvme_current_lbaf "$dev")
+			if [ "$method" = format ]; then ses=1; else ses=2; fi
+			nvme_supports_force format && force=(--force)
+			run nvme format "$dev" --lbaf="$lbaf" --ses="$ses" "${force[@]}" || return 2
 			nvme ns-rescan "$(nvme_ctrl "$dev")" 2>/dev/null || true ;;
 		discard)
 			run blkdiscard -f "$dev" || return 2 ;;
-		*) die "unknown method: $m" ;;
+		*) die "unknown method: $method" ;;
 	esac
 	udevadm settle 2>/dev/null || true
 }
 
-cmd_erase() {
-	local dev method=auto
-	dev=$(resolve_disk "$1"); shift
-	while [ $# -gt 0 ]; do case $1 in --method) method=${2:?}; shift 2 ;; --method=*) method=${1#*=}; shift ;; *) die "unexpected argument: $1" ;; esac; done
-	need_root; refuse_busy "$dev"; refuse_readonly "$dev"
-	local methods=()
-	if is_nvme "$dev"; then
-		need_cmd nvme
-		if [ "$method" = auto ]; then mapfile -t methods < <(nvme_methods "$(nvme_ctrl "$dev")")
-		else
-			method_supported "$(nvme_ctrl "$dev")" "$method" || die "the disk does not support method $method (what it can do: vcnvme info ${dev#/dev/})"
-			methods=( "$method" )
+# ----------------------------------------------------------------- volume --
+# argon2_mib PIM: Argon2id memory in MiB that VeraCrypt uses for this PIM
+argon2_mib() {
+	local pim=$1 mib
+	[ "$pim" -le 0 ] && pim=12
+	mib=$(( 64 + (pim - 1) * 32 ))
+	[ "$mib" -gt 1024 ] && mib=1024
+	echo "$mib"
+}
+
+# read_password new|current: prompt without echo, result in PASS
+read_password() {
+	local first second bytes
+	if [ "$1" = new ]; then
+		read -r -s -p "New password: " first; echo
+		read -r -s -p "Repeat password: " second; echo
+		[ "$first" = "$second" ] || die "passwords do not match"
+		bytes=$(LC_ALL=C; printf '%s' "$first" | wc -c)
+		[ "$bytes" -le 128 ] || die "password is longer than 128 UTF-8 bytes ($bytes)"
+		if [ "$bytes" -gt 0 ] && [ "$bytes" -lt 20 ]; then
+			ask_yes "Password is shorter than 20 characters - continue?" || die "cancelled"
 		fi
 	else
-		case $method in auto|discard) methods=( discard ) ;; *) die "$dev is not NVMe (USB adapter?): only --method discard is available" ;; esac
-		warn "hardware NVMe erase is impossible through a USB adapter; only a whole-disk TRIM will be done"
+		read -r -s -p "Password: " first; echo
 	fi
-	info "methods in order: ${methods[*]}"
-	confirm_destroy "$dev" "ERASE ($method)"
-	wipe_signatures "$dev"
-	local m ok=
-	for m in "${methods[@]}"; do
-		info "method: $m"
-		if do_method "$dev" "$m"; then ok=$m; break; fi
-		warn "method $m failed"
-		[ "$method" = auto ] || break
-	done
-	if [ -z "$ok" ]; then
-		if is_nvme "$dev"; then die "no erase method worked"; fi
-		warn "the adapter does not pass TRIM. A full VeraCrypt format (vcnvme create) will still overwrite the whole capacity"
-		return 0
-	fi
-	info "erase done ($ok)"; check_readback "$dev"
+	PASS=$first
 }
 
-argon2_mib() { local p=$1; [ "$p" -le 0 ] && p=12; local m=$(( 64 + (p - 1) * 32 )); [ $m -gt 1024 ] && m=1024; echo $m; }
-
-read_password() {   # read_password new|current
-	local p1 p2 bytes
-	if [ "$1" = new ]; then
-		read -r -s -p "New password: " p1; echo
-		read -r -s -p "Repeat password: " p2; echo
-		[ "$p1" = "$p2" ] || die "passwords do not match"
-		bytes=$(LC_ALL=C; printf '%s' "$p1" | wc -c)
-		[ "$bytes" -le 128 ] || die "password is longer than 128 UTF-8 bytes ($bytes)"
-		if [ "$bytes" -gt 0 ] && [ "$bytes" -lt 20 ]; then ask_yes "Password is shorter than 20 characters - continue?" || die "cancelled"; fi
-	else
-		read -r -s -p "Password: " p1; echo
-	fi
-	PASS=$p1
-}
-
-# parse common volume options into globals
+# Volume options, filled by parse_vol_opts.
 KEYFILE='' PIM=$DEF_PIM HASH=$DEF_HASH ENC=$DEF_ENC FS=$DEF_FS LABEL=$DEF_LABEL RO='' MNT=''
 parse_vol_opts() {
 	while [ $# -gt 0 ]; do
@@ -353,15 +378,123 @@ parse_vol_opts() {
 	[[ $PIM =~ ^[0-9]+$ ]] || die "PIM must be a number"
 }
 
-mapper_of() { local l; l=$(veracrypt -t -l "$1" 2>/dev/null || true); awk -v d="$1" '$2==d && !f {print $3; f=1}' <<<"$l"; }
+# chi2_at_mib DISK OFFSET_MIB: chi-squared statistic of the byte histogram of 1 MiB at that offset
+chi2_at_mib() {
+	dd if="$1" bs=1M skip="$2" count=1 status=none 2>/dev/null | od -An -v -tu1 |
+		awk '{for(i=1;i<=NF;i++) c[$i]++; n+=NF} END{if(!n){print "n/a"; exit} e=n/256; for(b=0;b<256;b++){d=c[b]-e; s+=d*d/e}; printf "%.1f", s}'
+}
+
+# ----------------------------------------------------------------- commands --
+cmd_list() {
+	local name dev state
+	printf '%s%s %s %s %s %s %s%s\n' "$BOLD" "$(pad DISK 10)" "$(pad SIZE 8)" "$(pad BUS 5)" "$(pad MODEL 28)" "$(pad SERIAL 22)" STATE "$RESET"
+	for name in $(lsblk -dnro NAME,TYPE | awk '$2=="disk"{print $1}'); do
+		case $name in loop*|zram*|sr*|ram*) continue ;; esac
+		dev=/dev/$name
+		if state=$(busy_reason "$dev"); then state="${RED}busy: $state${RESET}"; else state="${GREEN}free${RESET}"; fi
+		printf '%s %s %s %s %s %s\n' "$(pad "$name" 10)" "$(pad "$(lsblk_field SIZE "$dev")" 8)" "$(pad "$(lsblk_field TRAN "$dev")" 5)" \
+			"$(pad "$(lsblk_field MODEL "$dev")" 28)" "$(pad "$(lsblk_field SERIAL "$dev")" 22)" "$state"
+	done
+}
+
+cmd_info() {
+	local dev reason
+	dev=$(resolve_disk "$1")
+	info "disk"; show_disk "$dev"
+	if reason=$(busy_reason "$dev"); then warn "busy: $reason"; fi
+	kv "TRIM:" "$( [ "$(lsblk_field DISC-MAX "$dev")" = 0B ] && echo 'not supported' || echo "yes (DISC-MAX $(lsblk_field DISC-MAX "$dev"))")"
+	kv "Partitions:" "$(lsblk -nro NAME "$dev" | tail -n +2 | tr '\n' ' ')"
+	kv "Signatures:" "$(wipefs -n "$dev" 2>/dev/null | awk 'NR>1{print $4}' | tr '\n' ' ')"
+	if is_nvme "$dev"; then
+		need_cmd nvme
+		local ctrl sanicap fna status progress last
+		ctrl=$(nvme_ctrl "$dev"); sanicap=$(nvme_sanicap "$ctrl"); fna=$(nvme_fna "$ctrl")
+		info "NVMe ($ctrl)"
+		kv "Sanitize Block Erase:" "$(yes_no $((sanicap & 2)))" 26
+		kv "Sanitize Crypto Erase:" "$(yes_no $((sanicap & 1)))" 26
+		kv "Sanitize Overwrite:" "$(yes_no $((sanicap & 4)))" 26
+		kv "Format + Crypto Erase:" "$(yes_no $((fna & 4)))" 26
+		kv "Namespaces:" "$(nvme list-ns "$ctrl" 2>/dev/null | grep -c ':0x[0-9a-fA-F]' || true)" 26
+		kv "Current LBA format:" "$(nvme_current_lbaf "$dev")" 26
+		nvme id-ns -H "$dev" 2>/dev/null | grep -E '^LBA Format' | sed 's/^/  /' || true
+		if read -r status progress < <(sanitize_state "$ctrl"); then
+			case $status in
+				0) last="never run" ;;
+				1|4) last=succeeded ;;
+				2) last="in progress ($(( progress * 100 / 65536 )) %)" ;;
+				3) last=failed ;;
+				*) last="?" ;;
+			esac
+			kv "Last sanitize:" "$last" 26
+		fi
+		echo "  Default method (auto): $(nvme_methods "$ctrl" | head -n1)"
+	else
+		local bridge
+		bridge=$(usb_bridge_id "$dev" || true)
+		info "not an NVMe device${bridge:+ (USB $bridge)}"
+		echo "  NVMe commands (sanitize/format) do not pass through a USB adapter."
+		echo "  Available: discard (TRIM, if the adapter passes it). For hardware erase,"
+		echo "  put the drive directly into an M.2 slot and run: vcnvme erase nvmeXn1"
+	fi
+}
+
+cmd_erase() {
+	local dev method=auto m done_method=
+	local -a methods=()
+	dev=$(resolve_disk "$1"); shift
+	while [ $# -gt 0 ]; do
+		case $1 in
+			--method) method=${2:?}; shift 2 ;;
+			--method=*) method=${1#*=}; shift ;;
+			*) die "unexpected argument: $1" ;;
+		esac
+	done
+	need_root; refuse_busy "$dev"; refuse_readonly "$dev"
+	if is_nvme "$dev"; then
+		need_cmd nvme
+		if [ "$method" = auto ]; then
+			mapfile -t methods < <(nvme_methods "$(nvme_ctrl "$dev")")
+		else
+			method_supported "$(nvme_ctrl "$dev")" "$method" \
+				|| die "the disk does not support method $method (what it can do: vcnvme info ${dev#/dev/})"
+			methods=( "$method" )
+		fi
+	else
+		case $method in
+			auto|discard) methods=( discard ) ;;
+			*) die "$dev is not NVMe (USB adapter?): only --method discard is available" ;;
+		esac
+		warn "hardware NVMe erase is impossible through a USB adapter; only a whole-disk TRIM will be done"
+	fi
+	info "methods in order: ${methods[*]}"
+	confirm_destroy "$dev" "ERASE ($method)"
+	wipe_signatures "$dev"
+	for m in "${methods[@]}"; do
+		info "method: $m"
+		if run_erase_method "$dev" "$m"; then done_method=$m; break; fi
+		warn "method $m failed"
+		[ "$method" = auto ] || break
+	done
+	if [ -z "$done_method" ]; then
+		if is_nvme "$dev"; then die "no erase method worked"; fi
+		warn "the adapter does not pass TRIM. A full VeraCrypt format (vcnvme create) will still overwrite the whole capacity"
+		return 0
+	fi
+	info "erase done ($done_method)"; check_readback "$dev"
+}
 
 cmd_create() {
-	local dev; dev=$(resolve_disk "$1"); shift
+	local dev need avail mapper
+	dev=$(resolve_disk "$1"); shift
 	parse_vol_opts "$@"; [ -z "$MNT" ] || die "unexpected argument: $MNT"
 	need_root; need_cmd veracrypt; refuse_busy "$dev"; refuse_readonly "$dev"
-	case $(field LOG-SEC "$dev") in 512|4096) ;; *) die "VeraCrypt supports 512- and 4096-byte sectors, this disk has $(field LOG-SEC "$dev")" ;; esac
+	case $(lsblk_field LOG-SEC "$dev") in
+		512|4096) ;;
+		*) die "VeraCrypt supports 512- and 4096-byte sectors, this disk has $(lsblk_field LOG-SEC "$dev")" ;;
+	esac
 	if [ "$HASH" = Argon2id ] || [ "$HASH" = argon2id ]; then
-		local need avail; need=$(( $(argon2_mib "$PIM") + 256 )); avail=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1024 ))
+		need=$(( $(argon2_mib "$PIM") + 256 ))
+		avail=$(( $(awk '/MemAvailable/{print $2}' /proc/meminfo) / 1024 ))
 		[ "$avail" -ge "$need" ] || warn "Argon2id with PIM $PIM needs ~${need} MiB of free memory, ${avail} MiB available"
 	fi
 	if [ -n "$KEYFILE" ] && [ ! -e "$KEYFILE" ]; then
@@ -382,10 +515,10 @@ cmd_create() {
 		need_cmd "mkfs.$FS"
 		printf '%s\n' "$PASS" | run veracrypt -t --non-interactive --stdin --mount "$dev" \
 			--filesystem=none --pim="$PIM" --keyfiles="$KEYFILE"
-		local md; md=$(mapper_of "$dev"); [ -b "$md" ] || die "volume device not found after mounting"
+		mapper=$(vc_mapper_of "$dev"); [ -b "$mapper" ] || die "volume device not found after mounting"
 		case $FS in
-			ext4) run mkfs.ext4 -q -m 0 -E nodiscard -L "$LABEL" "$md" ;;
-			*)    run "mkfs.$FS" "$md" ;;
+			ext4) run mkfs.ext4 -q -m 0 -E nodiscard -L "$LABEL" "$mapper" ;;
+			*)    run "mkfs.$FS" "$mapper" ;;
 		esac
 		run veracrypt -t --non-interactive -u "$dev"
 	fi
@@ -395,17 +528,19 @@ cmd_create() {
 }
 
 cmd_mount() {
-	local dev; dev=$(resolve_disk "$1"); shift
+	local dev
+	local -a opts
+	dev=$(resolve_disk "$1"); shift
 	FS=auto; parse_vol_opts "$@"; MNT=${MNT:-$DEF_MNT}
 	need_root; need_cmd veracrypt
 	if vc_mounted "$dev"; then die "the volume on $dev is already mounted (vcnvme status)"; fi
 	mkdir -p "$MNT"
 	mountpoint -q "$MNT" && die "$MNT is already used by another filesystem"
 	[ -z "$(ls -A "$MNT")" ] || die "$MNT is not empty"
-	local opts=( --pim="$PIM" --keyfiles="$KEYFILE" )
+	opts=( --pim="$PIM" --keyfiles="$KEYFILE" )
 	[ "$FS" = auto ] || opts+=( --filesystem="$FS" )
 	[ -n "$RO" ] && opts+=( -m ro )
-	if [ -z "$RO" ] && [ "$(blockdev --getro "$dev" 2>/dev/null || echo 0)" = 1 ]; then
+	if [ -z "$RO" ] && is_readonly "$dev"; then
 		die "$dev is read-only (forensic boot entry or write-protected): mount with --ro, or allow writing to this one disk: disk-rw $dev"
 	fi
 	read_password current
@@ -415,23 +550,28 @@ cmd_mount() {
 }
 
 cmd_umount() {
+	local target
 	need_root; need_cmd veracrypt
 	if [ $# -eq 0 ]; then run veracrypt -t --non-interactive -u; return; fi
-	local t=$1
-	[ -b "$t" ] || [ -d "$t" ] || t=$(resolve_disk "$t")
+	target=$1
+	[ -b "$target" ] || [ -d "$target" ] || target=$(resolve_disk "$target")
 	sync
-	run veracrypt -t --non-interactive -u "$t"
+	run veracrypt -t --non-interactive -u "$target"
 }
 
 cmd_passwd() {
-	local dev; dev=$(resolve_disk "$1"); shift
+	local dev
+	local -a keyfile_opt=()
+	dev=$(resolve_disk "$1"); shift
 	parse_vol_opts "$@"; [ -z "$MNT" ] || die "unexpected argument: $MNT"
 	need_root; need_cmd veracrypt
 	vc_mounted "$dev" && die "unmount the volume first: vcnvme umount ${dev#/dev/}"
 	refuse_readonly "$dev"
-	local kf=()
-	if [ -n "$KEYFILE" ]; then [ -r "$KEYFILE" ] || die "no such keyfile: $KEYFILE"; kf=( --keyfiles="$KEYFILE" ); fi
-	cat <<-EOT
+	if [ -n "$KEYFILE" ]; then
+		[ -r "$KEYFILE" ] || die "no such keyfile: $KEYFILE"
+		keyfile_opt=( --keyfiles="$KEYFILE" )
+	fi
+	cat <<-EOF
 	VeraCrypt will ask in turn:
 	  Enter password / Enter current PIM      current password and PIM (Enter = default PIM)
 	  Enter keyfile                           only if the volume uses a keyfile and --keyfile is not given
@@ -439,17 +579,13 @@ cmd_passwd() {
 	  Enter new PIM                           Enter = default
 	  Keep current keyfiles? [Yes]            Enter = keep the keyfile; n = set other ones or remove
 	The master key does not change: old header backups still open with the old password.
-	EOT
-	exec veracrypt -t -C "$dev" "${kf[@]}" --random-source=/dev/urandom
-}
-
-chi2_at() {   # chi2_at DISK OFFSET_MIB
-	dd if="$1" bs=1M skip="$2" count=1 status=none 2>/dev/null | od -An -v -tu1 |
-		awk '{for(i=1;i<=NF;i++) c[$i]++; n+=NF} END{if(!n){print "n/a"; exit} e=n/256; for(b=0;b<256;b++){d=c[b]-e; s+=d*d/e}; printf "%.1f", s}'
+	EOF
+	exec veracrypt -t -C "$dev" "${keyfile_opt[@]}" --random-source=/dev/urandom
 }
 
 cmd_check() {
-	local dev size mib; dev=$(resolve_disk "$1")
+	local dev size mib
+	dev=$(resolve_disk "$1")
 	need_root
 	info "signatures and partitions (should be empty)"
 	printf '  wipefs:  %s\n' "$(wipefs -n "$dev" 2>/dev/null | awk 'NR>1' | tr '\n' ';')"
@@ -458,50 +594,62 @@ cmd_check() {
 	info "chi-squared entropy per 1 MiB (random data is about 255; structure gives thousands or more)"
 	size=$(blockdev --getsize64 "$dev"); mib=$(( size / 1048576 ))
 	[ "$mib" -ge 3 ] || die "disk is too small"
-	printf '  start:    %s\n  middle:   %s\n  end:      %s\n' "$(chi2_at "$dev" 0)" "$(chi2_at "$dev" $((mib / 2)))" "$(chi2_at "$dev" $((mib - 1)))"
+	printf '  start:    %s\n  middle:   %s\n  end:      %s\n' \
+		"$(chi2_at_mib "$dev" 0)" "$(chi2_at_mib "$dev" $((mib / 2)))" "$(chi2_at_mib "$dev" $((mib - 1)))"
 }
 
 cmd_status() {
+	local table
 	need_root; need_cmd veracrypt
 	veracrypt -t -l 2>/dev/null || echo "no VeraCrypt volumes mounted"
 	if command -v dmsetup >/dev/null; then
-		local t; t=$(dmsetup table 2>/dev/null | grep '^veracrypt' || true)
-		[ -n "$t" ] && { echo "$t" | sed 's/ [0-9a-f]\{32,\} / <key> /'; if [[ $t == *allow_discards* ]]; then warn "TRIM passes through (allow_discards)!"; else info "TRIM does not pass through the volume"; fi; }
+		table=$(dmsetup table 2>/dev/null | grep '^veracrypt' || true)
+		if [ -n "$table" ]; then
+			# shellcheck disable=SC2001  # a regular-expression substitution, not expressible as ${var//pattern/}
+			echo "$table" | sed 's/ [0-9a-f]\{32,\} / <key> /'
+			if [[ $table == *allow_discards* ]]; then warn "TRIM passes through (allow_discards)!"; else info "TRIM does not pass through the volume"; fi
+		fi
 	fi
 }
 
 cmd_wizard() {
+	local answer dev keyfile pim
+	local -a keyfile_opt
 	need_root; need_cmd veracrypt
 	cmd_list; echo
-	local d dev
-	read -r -p "Which disk to use (for example nvme0n1 or sdb)? " d
-	dev=$(resolve_disk "$d"); refuse_busy "$dev"; refuse_readonly "$dev"
+	read -r -p "Which disk to use (for example nvme0n1 or sdb)? " answer
+	dev=$(resolve_disk "$answer"); refuse_busy "$dev"; refuse_readonly "$dev"
 	echo; cmd_info "$dev"; echo
 	confirm_destroy "$dev" "WIZARD: erase + new volume"
 	if ask_yes "1/3 Erase the disk in hardware (sanitize/format; TRIM for USB)?"; then cmd_erase "$dev"; fi
 	if ask_yes "2/3 Create a VeraCrypt volume on the whole disk (AES + Argon2id, full format)?"; then
-		local kf pim
-		read -r -p "   Keyfile (path; Enter = no keyfile): " kf
+		read -r -p "   Keyfile (path; Enter = no keyfile): " keyfile
 		read -r -p "   PIM (Enter = default; 31 = maximum Argon2id memory): " pim
-		cmd_create "$dev" ${kf:+--keyfile "$kf"} --pim "${pim:-0}"
-		if ask_yes "3/3 Mount at $DEF_MNT?"; then CONFIRMED=; cmd_mount "$dev" "$DEF_MNT" ${kf:+--keyfile "$kf"} --pim "${pim:-0}"; fi
+		keyfile_opt=()
+		[ -z "$keyfile" ] || keyfile_opt=( --keyfile "$keyfile" )
+		cmd_create "$dev" "${keyfile_opt[@]}" --pim "${pim:-0}"
+		if ask_yes "3/3 Mount at $DEF_MNT?"; then
+			CONFIRMED=
+			cmd_mount "$dev" "$DEF_MNT" "${keyfile_opt[@]}" --pim "${pim:-0}"
+		fi
 	fi
 }
 
-usage() { sed -n '2,/^set /{/^set /!p}' "$0" | sed 's/^# \{0,1\}//'; }
-
 main() {
-	local c=${1:-wizard}; [ $# -gt 0 ] && shift
-	case $c in
+	local command=${1:-wizard}
+	[ $# -gt 0 ] && shift
+	case $command in
 		-h|--help|help) usage ;;
-		--version) echo "vcnvme $VERSION" ;;
+		--version) echo "$PROG $VERSION" ;;
 		wizard) cmd_wizard ;;
 		list|ls) cmd_list ;;
 		info|erase|create|mount|passwd|check)
-			[ $# -ge 1 ] || die "specify a disk: vcnvme $c DISK"; "cmd_$c" "$@" ;;
+			[ $# -ge 1 ] || die "specify a disk: vcnvme $command DISK"
+			"cmd_$command" "$@" ;;
 		umount|unmount) cmd_umount "$@" ;;
 		status) cmd_status ;;
-		*) usage; exit 1 ;;
+		*) usage >&2; exit 1 ;;
 	esac
 }
+
 main "$@"
