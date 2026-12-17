@@ -2,6 +2,7 @@
 # Remove kernel modules that a disk-only console system never needs, then rebuild
 # module dependencies and the initramfs (xz).
 set -e
+# shellcheck disable=SC2012  # exactly one kernel directory, its name is plain ASCII
 ver=$(ls /lib/modules | head -n1)
 cfg=/boot/config-$ver
 echo "kernel: $ver"
@@ -41,11 +42,12 @@ modinfo_missing() {
 	for f in $(find "$@" -name '*.ko*' 2>/dev/null); do
 		for dep in $(modinfo -F depends "$f" | tr ',' ' '); do
 			dep=$(echo "$dep" | tr '-' '_')
-			grep -qx "$dep" /tmp/have.txt || echo "${f#$m/} -> $dep"
+			grep -qx "$dep" /tmp/have.txt || echo "${f#"$m"/} -> $dep"
 		done
 	done
 	rm -f /tmp/have.txt
 }
+# shellcheck disable=SC2015  # "|| true" only keeps set -e quiet when grep -v selects nothing
 broken=$(cd "$m" && modinfo_missing drivers/ata drivers/block drivers/md drivers/mmc drivers/memstick drivers/misc/cardreader \
 	drivers/nvme/host drivers/scsi/*.ko* drivers/scsi/device_handler drivers/usb/host drivers/usb/storage drivers/usb/core \
 	drivers/hid/*.ko* drivers/hid/i2c-hid drivers/hid/usbhid drivers/input/keyboard drivers/input/mouse drivers/input/serio \

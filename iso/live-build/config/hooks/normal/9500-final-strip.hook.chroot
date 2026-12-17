@@ -13,7 +13,7 @@ mkstub() {
 	rm -rf /tmp/stub; mkdir -p /tmp/stub/DEBIAN
 	{ printf 'Package: %s\nVersion: 0.0.0~vcnvme-stub\nArchitecture: all\nMaintainer: vcnvme-live <nobody@invalid>\n' "$1"
 	  [ -z "$2" ] || printf '%s\n' "$2"
-	  printf 'Description: EMPTY stub standing in for %s (not installed on purpose)\n Satisfies a hard dependency of another package; see docs/KNOWN-ISSUES.md.\n' "$1"; } > /tmp/stub/DEBIAN/control
+	  printf 'Description: EMPTY stub standing in for %s (not installed on purpose)\n Satisfies a hard dependency of another package; see iso/docs/KNOWN-ISSUES.md.\n' "$1"; } > /tmp/stub/DEBIAN/control
 	dpkg-deb --build /tmp/stub /tmp/vcnvme-stub.deb >/dev/null
 	dpkg -i /tmp/vcnvme-stub.deb
 	rm -rf /tmp/stub /tmp/vcnvme-stub.deb
@@ -21,6 +21,7 @@ mkstub() {
 pk=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null | awk '$1 ~ /^ii/ && $2 ~ /^(python3|libpython3)/ {print $2}' | tr '\n' ' ')
 echo "python packages installed: $pk"
 if [ -n "$pk" ]; then
+	# shellcheck disable=SC2086  # $pk is a list of package names, split on purpose
 	dpkg --purge --force-depends $pk
 	# Multi-Arch: allowed is required for xfsprogs' "python3:any" dependency to be satisfied
 	mkstub python3 "$(printf 'Multi-Arch: allowed\nProvides: python3-dbus')"

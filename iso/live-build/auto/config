@@ -1,7 +1,7 @@
 #!/bin/sh
-# live-build configuration (called by `lb config`). See docs/BUILDING.md.
+# live-build configuration (called by `lb config`). See iso/docs/BUILDING.md.
 set -e
-# Boot parameters (see docs/SAFETY.md):
+# Boot parameters (see iso/docs/SAFETY.md):
 #  live-media=/dev/disk/by-label/VCNVME_LIVE
 #      live-boot looks ONLY at that device: patches/live-boot-media-only.sed removes its
 #      fall-back scan of every other block device (which mounts them and replays dirty journals).

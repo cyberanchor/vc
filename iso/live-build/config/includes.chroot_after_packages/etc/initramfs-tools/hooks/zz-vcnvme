@@ -3,6 +3,7 @@
 PREREQ=""
 prereqs() { echo "$PREREQ"; }
 case $1 in prereqs) prereqs; exit 0 ;; esac
+# shellcheck source=/dev/null  # exists only inside the initramfs-tools package
 . /usr/share/initramfs-tools/hook-functions
 copy_exec /usr/sbin/blockdev
 mkdir -p "${DESTDIR}/etc/udev/rules.d" "${DESTDIR}/usr/lib/udev/rules.d" "${DESTDIR}/lib/udev/rules.d"
