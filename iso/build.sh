@@ -57,7 +57,11 @@ prepare_work() {
 	# live-build hard-links cached packages, so the cache must live on the same file system as the work dir
 	[ -d "$out/cache" ] && mv "$out/cache" "$work/cache"
 	cp -a "$ISO_DIR/live-build/auto" "$ISO_DIR/live-build/config" "$work/"
+	# The modes of everything that lands in the image must not depend on the umask of the checkout:
+	# directories 0755, files 0644, files with an execute bit 0755; /root is private as in Debian.
+	chmod -R u=rwX,g=rX,o=rX "$work/auto" "$work/config"
 	inc=$work/config/includes.chroot_after_packages
+	chmod 0700 "$inc/root"
 	mkdir -p "$inc/usr/local/sbin" "$inc/usr/share/vcnvme-live"
 	for t in "${TOOLS[@]}"; do
 		install -m 0755 "$TOOLS_DIR/$t" "$inc/usr/local/sbin/$t"
