@@ -1,21 +1,26 @@
-# VeraCrypt on Linux: corrected manual (1.26.31)
+# How the manual was verified
 
-A step-by-step manual for building the VeraCrypt console binary, creating a whole-disk
-AES + Argon2id volume on a raw device, hidden volumes, mounting, password change, header
-backup, and preparing SATA and NVMe SSDs. It is a corrected edition of an earlier manual
-written for VeraCrypt 1.26.29 on an ADATA SU650 SATA SSD. Every command that could be
-tested was run for real in a virtual machine; everything that could not be tested is
-marked in the text and listed below.
+The manual in the repository root ([README.md](../README.md)) is a corrected edition of an earlier manual written for
+VeraCrypt 1.26.29 on an ADATA SU650 SATA SSD. Every command that could be tested was run for real in a virtual machine;
+everything that could not be tested is marked in the manual and listed below. This directory holds the harness, the raw logs
+and the list of corrections.
 
-- `veracrypt-manual.ru.html` - the manual in Russian (the original language).
-- `veracrypt-manual.en.html` - a faithful English translation (same structure, same commands).
-- `CHANGES.md` - every correction: section, old text, new text, why, how it was verified.
-- `tests/` - the scripts used to verify the commands and `tests/logs/` with the raw logs
-  (`tests/CHANGES.tmpl.md` + `tests/make_changes.py` regenerate `CHANGES.md` with log line numbers).
-- `LICENSE` - CC BY 4.0 for the text; the scripts in `tests/` are MIT (see below).
+| File | Content |
+|---|---|
+| `CHANGES.md` | Every correction: section, old text, new text, why, how it was verified (with log line references). |
+| `vmtests.py` | The test harness: boots the live system in QEMU/KVM, drives its shell with pexpect, runs the manual's commands and records PASS/FAIL checks. |
+| `vct.py`, `vmd.py` | The small guest driver used by `vmtests.py`, and the exploration daemon used while writing it. |
+| `Containerfile`, `run-vm.sh`, `mkinject.sh`, `build-1.4.sh` | The test container, the runner, the helper that injects `mkfs.fat`/`mkfs.exfat`, and the section 1.4 build test. |
+| `check-readme-commands.py` | Compares the command blocks of the old HTML manual with the fenced blocks of the new README.md. |
+| `logs/` | The raw logs (see below). |
 
-VeraCrypt version covered: **1.26.31** (released 2 November 2026; signing key
-`5069A233D55A0EEB174A5FC3821ACD02680D16DE`).
+## Versions
+
+- VeraCrypt **1.26.31** (released 2 November 2026; signing key `5069A233D55A0EEB174A5FC3821ACD02680D16DE`), the official console binary.
+- Guest: a Debian 13 live image (kernel 6.12.121+deb13-amd64) with the official VeraCrypt 1.26.31 console binary, `hdparm` and `nvme-cli`,
+  booted by direct kernel boot in QEMU/KVM (SeaBIOS, i440FX; see the DMI lines at the start of `logs/vm-run.log`) with the serial console as the only interface.
+- Test disks: three AHCI/SATA disks (2 GiB, 1 GiB, 1 GiB) and one emulated NVMe disk (1 GiB), raw sparse files.
+- Section 1.4 build: Debian 13 container, static wxWidgets 3.2.6, the 1.26.31 source tarball.
 
 ## What was corrected (summary, details in CHANGES.md)
 
@@ -35,7 +40,7 @@ VeraCrypt version covered: **1.26.31** (released 2 November 2026; signing key
    (`nvme sanitize` / `nvme format --ses`), including USB-NVMe adapters.
 8. `-d` (dismount) is deprecated in 1.26.x; the manual uses and explains `-u` / `--unmount`.
 
-New errors found while testing (not in the list you were given), all fixed:
+New errors found while testing, all fixed:
 
 - Section 5.4: the original advice to create ext4 on the outer volume under hidden-volume
   protection fails (`mkfs.ext4` reaches the hidden area; I/O error). FAT32 works. New section 5.5.
@@ -52,24 +57,22 @@ New errors found while testing (not in the list you were given), all fixed:
 
 ## How the commands were verified
 
-- A Debian 13 live image containing the official VeraCrypt 1.26.31 console binary, `hdparm`
-  and `nvme-cli`, was booted in QEMU/KVM (direct kernel boot, serial console)
-  inside a podman container on a build host. Test disks: three AHCI/SATA disks (2 GiB, 1 GiB, 1 GiB),
-  one emulated NVMe disk (1 GiB), raw sparse files.
-- `tests/vmtests.py` drives the guest shell with pexpect: it runs the manual's commands (device names
+- `vmtests.py` drives the guest shell with pexpect: it runs the manual's commands (device names
   looked up by serial number, passwords typed at the `read -rsp` prompts, interactive VeraCrypt prompts
-  answered and logged). It records PASS/FAIL checks; the result is in `tests/logs/vm-run.log`
-  and `tests/logs/vm-run.log.summary`. `tests/vmd.py` is the small exploration daemon used earlier.
+  answered and logged). It records PASS/FAIL checks; the result is in `logs/vm-run.log`
+  and `logs/vm-run.log.summary`. `vmd.py` is the small exploration daemon used earlier.
 - Section 1.2/1.3: the official AppImage and `setup.tar.bz2` were downloaded, GPG signatures and
-  SHA-256 sums verified, the tarball recipe of 1.3 was executed up to `ldd` (`tests/logs/gpg-verify.log`,
-  `section-1.2-appimage.log`, `section-1.3-tarball.log`).
+  SHA-256 sums verified, the tarball recipe of 1.3 was executed up to `ldd` (`logs/gpg-verify.log`,
+  `logs/section-1.2-appimage.log`, `logs/section-1.3-tarball.log`).
 - Section 1.4: the 1.26.31 source tarball was built in a Debian 13 container with a static wxWidgets 3.2.6,
-  both the failing `make NOGUI=1` and the working official recipe (`tests/logs/build-1.4.log`).
+  both the failing `make NOGUI=1` and the working official recipe (`logs/build-1.4.log`).
 - Facts about releases and TRIM come from the official release notes and documentation pages
-  (excerpts in `tests/logs/official-docs-excerpts.txt`).
-- The two manuals contain identical commands (`tests/compare_commands.py`: every `<pre>` block equal after removing comments and translated strings).
-- Both HTML files were validated (well-formed, no duplicate ids, no broken internal anchors) with
-  `tests/validate.py` (html5lib strict parser + tidy) inside the container: `tests/logs/validate.log`.
+  (excerpts in `logs/official-docs-excerpts.txt`).
+- The Markdown manual contains exactly the verified command blocks: `check-readme-commands.py` extracts every `<pre>`
+  block of the former HTML manual (`git show c9df148:manual/veracrypt-manual.en.html`) and every fenced block of
+  `README.md` and compares them byte for byte; output in `logs/readme-command-check.log`. Blocks that exist only in
+  the README (added when the NVMe guide and the tools were merged in) are listed there and were not part of the VM runs.
+  Run it from the repository root: `python3 manual-verification/check-readme-commands.py README.md`.
 
 ## What could NOT be tested
 
@@ -84,11 +87,13 @@ New errors found while testing (not in the list you were given), all fixed:
 - Running the AppImage (the build host has no GTK and no FUSE 2); a build on Arch Linux itself;
   the GUI build. The Arch package version statement comes from the archlinux.org package page.
 - NTFS as the outer volume filesystem of a hidden volume (no mkfs.ntfs in the test image). The live image has no
-  dosfstools/exfatprogs; Debian 13 `mkfs.fat` and `mkfs.exfat` were injected through a read-only disk image (see `tests/vmtests.py`).
+  dosfstools/exfatprogs; Debian 13 `mkfs.fat` and `mkfs.exfat` were injected through a read-only disk image (see `vmtests.py`, `mkinject.sh`).
 - The statement that a password change keeps the master key is from the VeraCrypt documentation.
 - The original lab appendix (tests T1-T5 on `scsi_debug`) was produced by the author of the original
   manual; only parts of T3, T4 and T5 were repeated (see the appendix text). T1 and T2 were not.
 - Hidden-volume protection was exercised on a raw device, not on a file container.
+- The blocks added to the README when the NVMe guide and the tools were merged (see CHANGES.md, section E) were not run in this harness;
+  the tools themselves are tested with the ISO test suite (`iso/tests/`, results in `iso/docs/TESTING.md`).
 
 ## Privacy
 
@@ -96,16 +101,7 @@ The original file contained no serial numbers, host names, user names, e-mails o
 nothing had to be removed; the logs contain only the synthetic names of the test VM (serials
 `VCSATA1..3`, `VCNVME01`, the live image user), test passwords and no personal data.
 
-## Donate
-
-Support this project with Monero (XMR):
-
-```
-4BEb8AUfSwQbGaHSVnBn2sMkFsYvrA6Eq4UyEf3JtcEZJd9eSm96YiZZwMWunKq6fUZSuAomwY4P835ybppBxi3NRY2ncMY
-```
-
 ## License
 
-The text (HTML manuals, README, CHANGES) is licensed under CC BY 4.0, Copyright (c) 2026 cyberanchor
-(see `LICENSE`). The scripts in `tests/` (`vmtests.py`, `vmd.py`, `validate.py`, `vct.py`) are
-licensed under the MIT License (see `tests/LICENSE-MIT`).
+The text (README.md in this directory and in the repository root, CHANGES.md) is licensed under CC BY 4.0
+([LICENSE-CC-BY-4.0](../LICENSE-CC-BY-4.0)); the scripts in this directory are licensed under the MIT License ([LICENSE](../LICENSE)).
