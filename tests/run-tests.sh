@@ -53,5 +53,6 @@ neg 06-negative-tools tool:ddrescue t_tools.py /logs/06-negative-tools.log
 neg 06-negative-noharm-forensic forensic-write-fails t_noharm.py forensic /logs/06-negative-noharm-forensic.log
 run 06-negative-noharm-poison t_noharm.py default /logs/06-negative-noharm-poison.log poison
 neg 06-negative-recover a:photorec-sd-recovers-all t_recover.py /logs/06-negative-recover.log a
+neg 06-negative-diskaudit i:diskaudit-refuses-report-on-audited-disk t_recover.py /logs/06-negative-diskaudit.log i
 neg 06-negative-vcnvme refuse-live-medium t_vcnvme.py /logs/06-negative-vcnvme.log
 echo "logs in $LOGS"

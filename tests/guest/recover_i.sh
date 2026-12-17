@@ -27,3 +27,20 @@ for ok in "nvme smart-log /dev/nvme0" "nvme get-feature /dev/nvme0 -f 4 -H" "sma
   guard $ok && echo "allowed (good): $ok" || { echo "WRONGLY REFUSED: $ok"; bad=1; }; done
 exit $bad' | tee /tmp/guard.out; guard_rc=${PIPESTATUS[0]}
 [ "$guard_rc" = 0 ] && res diskaudit-guard-blocks-writers-allows-readers PASS "$(grep -c 'refused (good)' /tmp/guard.out) writers refused, $(grep -c 'allowed (good)' /tmp/guard.out) readers allowed" || res diskaudit-guard-blocks-writers-allows-readers FAIL "$(grep -E 'ALLOWED|WRONGLY' /tmp/guard.out | tr '\n' ' ')"
+# diskaudit must refuse to write its report onto the audited disk, and still work with another -o
+fd=$(dev FSTEST000002); mkdir -p /mnt/auditfs
+mkfs.ext4 -q -F "$fd" >/dev/null 2>&1 && mount "$fd" /mnt/auditfs && echo "mounted $fd on /mnt/auditfs: $(findmnt -no SOURCE /mnt/auditfs)"
+mkdir -p /mnt/auditfs/rep; before=$(ls /mnt/auditfs/rep | wc -l)
+diskaudit "$fd" -o /mnt/auditfs/rep > /tmp/aud-refuse.out 2>&1; rc=$?; echo "diskaudit $fd -o /mnt/auditfs/rep rc=$rc"; cat /tmp/aud-refuse.out
+[ "$rc" != 0 ] && grep -q 'choose another place' /tmp/aud-refuse.out && [ "$(ls /mnt/auditfs/rep | wc -l)" = "$before" ] \
+  && res diskaudit-refuses-report-on-audited-disk PASS "rc=$rc, nothing written to the audited disk" \
+  || res diskaudit-refuses-report-on-audited-disk FAIL "rc=$rc $(head -c 200 /tmp/aud-refuse.out | tr '\n' ' ')"
+diskaudit "$fd" -o /tmp > /tmp/aud-ok.out 2>&1; rc=$?; echo "diskaudit $fd -o /tmp rc=$rc"; head -5 /tmp/aud-ok.out
+d=$(ls -d /tmp/diskaudit-"$(basename "$fd")"-* 2>/dev/null | head -1)
+[ "$rc" = 0 ] && [ -n "$d" ] && [ -s "$d/summary.txt" ] && res diskaudit-other-output-dir-still-works PASS "report $d" || res diskaudit-other-output-dir-still-works FAIL "rc=$rc dir=$d"
+umount /mnt/auditfs
+# NVMe: get-feature 0x05 (namespace-scoped) must no longer end in "Invalid Field"
+gf=$(ls -d /tmp/aud/*nvme* 2>/dev/null | head -1)/nvme-get-feature.txt
+sec=$(awk '/^\$ /{p=0} /^\$ .*-f 0x05/{p=1} p' "$gf" 2>/dev/null); echo "--- 0x05 section of $gf"; echo "$sec"
+[ -n "$sec" ] && ! grep -qi 'Invalid Field' <<<"$sec" && res diskaudit-nvme-get-feature-0x05-no-invalid-field PASS "$(grep -vE '^\$|^\[exit' <<<"$sec" | head -2 | tr '\n' ' ')" \
+  || res diskaudit-nvme-get-feature-0x05-no-invalid-field FAIL "section empty or has Invalid Field"
