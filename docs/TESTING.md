@@ -30,16 +30,21 @@ thing installed; the suite takes about an hour on 8 cores.
 
 ## Run history (what was fixed because of the tests)
 
-The ISO under test is `vcnvme-live-1.0.0-amd64.iso`, sha256 `c257d903ace919972b72e215d4e76cd8d90e98007e618c54b296f0da79c2acd7`, built from the tree of
-commit `95dc141` (nothing under `src/`, `live-build/`, `patches/`, `scripts/` or `build.sh` changed afterwards; later commits are tests and docs).
-The first boot of the first working build failed with `BOOT FAILED! Unable to find a medium containing a live file system`; tests then found, among others,
+The ISO under test is `vcnvme-live-1.0.0-amd64.iso`, sha256 `8c293a6b37d97cf1039b4c27a9af278fe77bb09db575ba576552ac1119b2c98f` (181,403,648 bytes), built on 2026-12-17 from the tree of
+commit `261d333` (`5ab842d` keeps `drm.ko` so that `i2c-hid` loads, and adds the build-time module dependency check). Everything after `261d333` is tests, docs and one comment-only
+lint fix (`fix(lint): shellcheck SC2044`), so the ISO content is that of `261d333`.
+The previous ISO (sha256 `c257d903...`, commit `95dc141`) was replaced: its `i2c-hid.ko` could not load (missing `drm` dependency after the GPU strip).
+The first boot of the first working build of the project failed with `BOOT FAILED! Unable to find a medium containing a live file system`; tests then found, among others,
 sudo and live-config on the image, no console font service, tty5/tty6 gettys, an NVMe `available_spare 0 %` false FAIL in `diskaudit`, and a series of test-script defects.
 Every one has its own `fix(...)` commit (`git log --oneline`). Raw logs of the final run are in `out/test-logs/` (not committed).
 
 Final run notes, stated plainly:
-- The final run used `tests/run-tests.sh`. Three steps of it were repeated afterwards with the fixed test scripts and overwrite the first attempt in `out/test-logs/`:
-  the two UEFI menu tests (`01-menu-uefi-entry2/3`: the first attempt hung because the arrow keys were typed before GRUB was up and I killed the container, exit 137, see `00-run-tests.console`),
-  `04f` (the f2fs fsck call had been wrong) and `05-vcnvme` (two assertions searched text that pexpect had already consumed), and `04d` (the testdisk checks were replaced).
+- One uninterrupted `tests/run-tests.sh` run produced every `01`-`06` log (console: `00-run-tests.console`); no group was repeated.
+- `07-initrd-patch.log` and `07-size-report.log` were made with `tests/check-initrd-patch.py` and `tests/size-report.sh` on the same ISO. `07-lint.log`: the first `tests/lint.sh` run failed
+  (SC2044 in the new hook code of `5ab842d`); it was fixed by a comment-only commit and `lint.sh` was run again (the log holds the passing run).
+- The four 4d FAILs (MBR/both-GPT-copies recovery with `gpart` and `testdisk /cmd`) are the same documented tool limitations as in the previous run; they are real results, not harness problems.
+- The new checks of 4i (`diskaudit` refuses `-o` on the audited disk, `-o /tmp` works, `nvme get-feature 0x05` without "Invalid Field") have their own negative control (`06-negative-diskaudit.log`).
+- `02-tools.log` includes `laptop-input-modules-load(i2c-hid,hid-multitouch,usbhid)`: PASS (the modules are really loaded in the guest).
 - No result below was edited by hand; the table is produced by `tests/summarize.py` from the logs.
 
 ## Results
@@ -52,7 +57,7 @@ Final run notes, stated plainly:
 | 1. OVMF Secure Boot with MS keys (shim + signed GRUB; SecureBoot variable = 1) | PASS (23/23) | `01-boot-uefi-secureboot.log` |
 | 1. Boot menu: exactly 3 entries (configs + screenshots), entry 3 (forensic) and 2 (toram) selected by keyboard, BIOS | PASS (11/11 each) | `01-menu-bios-entry3.log`, `01-menu-bios-entry2.log` |
 | 1. Same, UEFI GRUB | PASS (11/11 each) | `01-menu-uefi-entry3.log`, `01-menu-uefi-entry2.log` |
-| 2. Every tool: `command -v` + smoke run, 97 tools, absent tools, kernel modules | PASS (99/99) | `02-tools.log` |
+| 2. Every tool: `command -v` + smoke run, 97 tools, absent tools, kernel modules incl. a real `modprobe` of i2c_hid_acpi/hid_multitouch/usbhid | PASS (100/100) | `02-tools.log` |
 | 3. Do-no-harm, default entry: 11 disks bit-identical after boot + `lsblk`/`blkid`/`diskaudit`, 125 s wait, no swap/md/LV/dm/mounts/kernel fs messages | PASS (10/10) | `03-noharm-default.log` (disks: `03-prep-disks.log`) |
 | 3. Do-no-harm, forensic entry: all block devices read-only, write fails, `disk-rw` lifts one disk only, vcnvme refuses, only that disk changed | PASS (15/15) | `03-noharm-forensic.log` |
 | 3. Hash test can fail: deliberate write detected | PASS | `06-negative-noharm-poison.log` |
@@ -68,12 +73,12 @@ Final run notes, stated plainly:
 | 4f. BitLocker: `cryptsetup bitlk` present and rejects a non-BitLocker device cleanly | PASS for that; **NOT TESTABLE** with a real BitLocker image (none available; dislocker not on the ISO) | `04f-recover.log` |
 | 4g. f3write/f3read on a small FAT32 (0 bytes lost); f3probe --destructive reports a genuine disk as real and a fake-capacity dm device as fake | PASS | `04g-recover.log` |
 | 4h. `nwipe --autonuke --nogui --method=zero` on a 32 MiB disk reads back all zeros | PASS | `04h-recover.log` |
-| 4i. smartctl -a on SATA (AHCI ide-hd) and NVMe, hdparm -I, nvme smart-log, diskaudit output + guard unit test, SATA/NVMe image hashes unchanged | PASS (9/9) | `04i-recover.log` |
+| 4i. smartctl -a on SATA (AHCI ide-hd) and NVMe, hdparm -I, nvme smart-log, diskaudit output + guard unit test, SATA/NVMe image hashes unchanged; `diskaudit -o` on the audited disk refused, `-o /tmp` works, get-feature 0x05 valid | PASS (12/12) | `04i-recover.log` |
 | 4j. vcnvme regression: refusals (live medium, mounted, partition, wrong serial, unsupported method, read-only disk), erase auto (format), create, mount, status, umount, passwd (prompt order), check, wizard, USB non-NVMe path | PASS (52/52) | `05-vcnvme.log` |
 | 5. Size report | done (numbers below) | `07-size-report.log` |
 | Initrd contains the live-boot patch, the forensic rule, no md/LVM auto rules | PASS | `07-initrd-patch.log` |
 | shellcheck 0.10.0 (`-S warning`) + syntax check of 32 scripts | PASS | `07-lint.log` |
-| Negative controls: boot, menu, tools, forensic, recovery, vcnvme each fail when one check is inverted | PASS (each reported FAIL for the inverted check) | `06-negative-*.log` |
+| Negative controls: boot, menu, tools, forensic, recovery, vcnvme each fail when one check is inverted | PASS (each reported FAIL for the inverted check; now also `06-negative-diskaudit.log`) | `06-negative-*.log` |
 
 NOT TESTABLE / not tested: real hardware of any kind; BitLocker volumes; NVMe sanitize (QEMU's NVMe has `sanicap 0`; only `nvme format --ses=1` and the `blkdiscard` path were exercised);
 SED/ATA security erase (`hdparm --security-erase`); Secure Boot with keys other than the Microsoft ones in OVMF's default variable store.
@@ -83,8 +88,8 @@ SED/ATA security erase (`hdparm --security-erase`); Secure Boot with keys other 
 | Item | New (1.0.0) | Old ISO |
 |---|---|---|
 | ISO | 181,403,648 bytes = 173 MiB | 443,547,648 bytes = 423 MiB |
-| squashfs | 128,495,616 bytes = 122.5 MiB | - |
-| initrd (xz) | 25,904,108 bytes = 24.7 MiB (old: 41.5 MiB) | 41.5 MiB |
+| squashfs | 128,761,856 bytes = 122.8 MiB | - |
+| initrd (xz) | 26,172,356 bytes = 24.9 MiB (old: 41.5 MiB) | 41.5 MiB |
 | kernel | 12,199,872 bytes = 11.6 MiB | same kernel family |
 | kernel modules (tree, xz-compressed files) | 47 MiB (was 104 MiB before stripping) | |
 | packages | 261 (`.packages` manifest) | |
@@ -106,7 +111,7 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | 01-menu-bios-entry3.log | 11 PASS |  | 11 |
 | 01-menu-uefi-entry2.log | 11 PASS |  | 11 |
 | 01-menu-uefi-entry3.log | 11 PASS |  | 11 |
-| 02-tools.log | 99 PASS |  | 99 |
+| 02-tools.log | 100 PASS |  | 100 |
 | 03-noharm-default.log | 10 PASS |  | 10 |
 | 03-noharm-forensic.log | 15 PASS |  | 15 |
 | 03-prep-disks.log | evidence log (no PASS/FAIL checks) |  |  |
@@ -118,9 +123,10 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | 04f-recover.log | 18 PASS |  | 18 |
 | 04g-recover.log | 3 PASS |  | 3 |
 | 04h-recover.log | 1 PASS |  | 1 |
-| 04i-recover.log | 9 PASS |  | 9 |
+| 04i-recover.log | 12 PASS |  | 12 |
 | 05-vcnvme.log | 52 PASS |  | 52 |
 | 06-negative-boot.log | 1 PASS, 1 FAIL | root-autologin-uid0 | 2 |
+| 06-negative-diskaudit.log | 8 PASS, 1 FAIL | i:diskaudit-refuses-report-on-audited-disk | 9 |
 | 06-negative-menu.log | 0 PASS, 1 FAIL | grub.cfg-has-exactly-3-entries | 1 |
 | 06-negative-noharm-forensic.log | 10 PASS, 1 FAIL | forensic-write-fails | 11 |
 | 06-negative-noharm-poison.log | 10 PASS |  | 10 |
@@ -407,6 +413,7 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | tool:disk-rw | PASS |
 | absent:python3,sudo,curl,wget,ssh,gpg,nmcli,ip,nft,wpa | PASS |
 | kernel-modules-for-storage-input-fs-present | PASS |
+| laptop-input-modules-load(i2c-hid,hid-multitouch,usbhid) | PASS |
 
 ### 03-noharm-default.log
 
@@ -534,6 +541,9 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 | i:diskaudit-sata-summary-and-files | PASS |
 | i:diskaudit-guard-refused-nothing | PASS |
 | i:diskaudit-guard-blocks-writers-allows-readers | PASS |
+| i:diskaudit-refuses-report-on-audited-disk | PASS |
+| i:diskaudit-other-output-dir-still-works | PASS |
+| i:diskaudit-nvme-get-feature-0x05-no-invalid-field | PASS |
 | i:sata-and-nvme-image-hash-unchanged-by-read-only-tools | PASS |
 
 ### 05-vcnvme.log
@@ -599,6 +609,20 @@ udev 10236, libmagic-mgc 10154, systemd 9944, libssl3t64 8132, perl-base 7815, b
 |---|---|
 | boot-mode-matches | PASS |
 | root-autologin-uid0 | FAIL |
+
+### 06-negative-diskaudit.log
+
+| Check | Result |
+|---|---|
+| i:smartctl-a-sata | PASS |
+| i:hdparm-I-sata | PASS |
+| i:smartctl-a-nvme | PASS |
+| i:nvme-smart-log | PASS |
+| i:diskaudit-nvme-summary-and-files | PASS |
+| i:diskaudit-sata-summary-and-files | PASS |
+| i:diskaudit-guard-refused-nothing | PASS |
+| i:diskaudit-guard-blocks-writers-allows-readers | PASS |
+| i:diskaudit-refuses-report-on-audited-disk | FAIL |
 
 ### 06-negative-menu.log
 
