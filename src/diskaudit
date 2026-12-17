@@ -42,7 +42,7 @@ name=${dev#/dev/}
 # this allow-list WITH read-only arguments. Anything else is refused and logged in refused.txt.
 nvme_ok() {   # read-only nvme sub-commands only
 	case $1 in
-		list|list-ns|id-ctrl|id-ns|smart-log|error-log|fw-log|get-feature|sanitize-log|self-test-log|effects-log|get-log|ns-descs|id-uuid|show-regs) return 0 ;;
+		list|list-ns|id-ctrl|id-ns|smart-log|error-log|fw-log|get-feature|sanitize-log|self-test-log|effects-log|ns-descs|id-uuid|show-regs) return 0 ;;
 		*) return 1 ;;
 	esac
 }
