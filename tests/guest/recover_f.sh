@@ -18,7 +18,7 @@ fscase() {   # fscase NAME MKFS-CMD MOUNT-CMD FSCK-CMD
 fscase ext4 "mkfs.ext4 -q $d" "mount $d /mnt/f" "e2fsck -fn $d"
 fscase xfs "mkfs.xfs -q -f $d" "mount $d /mnt/f" "xfs_repair -n $d"
 fscase btrfs "mkfs.btrfs -q -f $d" "mount $d /mnt/f" "btrfs check --readonly $d"
-fscase f2fs "mkfs.f2fs -q -f $d" "mount $d /mnt/f" "fsck.f2fs -n $d"
+fscase f2fs "mkfs.f2fs -q -f $d" "mount $d /mnt/f" "fsck.f2fs --dry-run $d"
 fscase exfat "mkfs.exfat $d" "mount -t exfat $d /mnt/f" "fsck.exfat -n $d"
 fscase vfat "mkfs.vfat -F 32 $d" "mount -t vfat $d /mnt/f" "fsck.vfat -n $d"
 fscase ntfs-3g "mkntfs -Q -q $d" "ntfs-3g $d /mnt/f" "ntfsfix -n $d"
