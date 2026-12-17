@@ -1,7 +1,6 @@
 # vcnvme-live 1.0.0
 
 A minimal Debian 13 (trixie) console live ISO for **offline disk work**: recovery, audit, secure erase and VeraCrypt.
-Draft of the release description (not tagged, not published).
 
 ## What it is, and for whom
 
@@ -90,6 +89,6 @@ You can also attach the ISO as a CD or a virtual medium.
 
 ## Built from
 
-Commit `c521eac` (`c521eacf9f8e1be66dbb537bdc5f256a83eb727b`, on top of `c9df148`, the state of the repository before the restructuring). The ISO was built from a clean checkout of that
+Commit `c521eac` (`c521eacf9f8e1be66dbb537bdc5f256a83eb727b`). The ISO was built from a clean checkout of that
 commit and tested from the same tree; the commits after it only change documentation. Test results, logs and the comparison with the previous ISO (`8c293a6b...`): `iso/docs/TESTING.md`.
 Test summary of this image: every check PASS except the four known 4d MBR/GPT tool limitations; all negative controls reported FAIL for the inverted check.
