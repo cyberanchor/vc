@@ -39,4 +39,4 @@ mc, ncdu, rsync, tmux, less, nano, vim-tiny (`vi`), bash-completion, zstd, xz-ut
 | apfs-fuse | not packaged in Debian trixie (`apfsprogs` and `libfsapfs-utils` are). |
 
 Everything else on the wish list is in Debian trixie (main/contrib) and on the ISO. Sizes are `Installed-Size` deltas measured with
-`apt-get -s install --no-install-recommends` on top of a small base set; see docs/TESTING.md for the size report of the final image.
+`apt-get -s install --no-install-recommends` on top of a small base set; see TESTING.md for the size report of the final image.

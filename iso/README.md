@@ -1,12 +1,10 @@
-# vc — vcnvme-live ISO and VeraCrypt manual
+# vcnvme-live: the ISO
 
-This repository holds two things:
+Sources, documentation and tests of the **vcnvme-live** live ISO. The repository root ([README.md](../README.md)) is the VeraCrypt
+manual and an overview; the helper scripts of the ISO live in [../tools/](../tools/) (one source of truth: `build.sh` copies them into the image).
+Ready-made ISOs with checksums: the [Releases page](https://github.com/cyberanchor/vc/releases).
 
-- **vcnvme-live** (this README, repository root): the sources of a live ISO for disk work, described below.
-- **[manual/](manual/)**: a corrected VeraCrypt 1.26.31 on Linux manual, in Russian and English, where every
-  command was checked in a VM. See [VeraCrypt manual](#veracrypt-manual).
-
-## vcnvme-live
+## What it is
 
 A minimal Debian 13 (trixie) live ISO for **disk recovery, disk audit, secure erase and VeraCrypt**.
 It boots to a root console, has **no network at all**, and does not touch any attached disk unless
@@ -18,8 +16,9 @@ you run a command that does.
   (a read-only ext4 mount would replay a dirty journal, which is a write). See [docs/SAFETY.md](docs/SAFETY.md).
 - Boot menu: default, load to RAM (`toram`), and **forensic** (every disk read-only at the block level).
 - BIOS and UEFI (also with Secure Boot, Debian's signed shim + GRUB).
-- Our helpers: `vcnvme` (NVMe secure erase + VeraCrypt), `diskaudit` (strictly read-only health report),
-  `sdinfo` (SD/eMMC CID/CSD decoder, fake-card hint), `disk-rw`, `rescue-help`.
+- Our helpers (in [../tools/](../tools/)): `vcnvme` (NVMe secure erase + VeraCrypt), `diskaudit` (strictly read-only health report),
+  `sdinfo` (SD/eMMC CID/CSD decoder, fake-card hint), `disk-rw`, `rescue-help`. The manual ([../README.md](../README.md)) is on the ISO as
+  `/usr/share/vcnvme-live/veracrypt-manual.md`.
 
 ## Tools
 
@@ -62,7 +61,7 @@ The menu waits 3 seconds. Every entry names the medium (`live-media=/dev/disk/by
 One command on any Linux host with podman or docker (no root needed for rootless podman with `--privileged`
 containers; nothing is installed on the host):
 
-    ./build.sh            # writes out/vcnvme-live-1.0.0-amd64.iso, .sha256, .packages, .build.log
+    iso/build.sh          # from the repository root (any directory works); writes iso/out/vcnvme-live-1.0.0-amd64.iso, .sha256, .packages, .build.log
 
 It builds a live-build container, downloads the official VeraCrypt 1.26.31 console `.deb` and verifies its
 GPG signature (key `5069A233D55A0EEB174A5FC3821ACD02680D16DE`) and sha256, then runs `lb build`.
@@ -70,7 +69,7 @@ Details: [docs/BUILDING.md](docs/BUILDING.md). The VeraCrypt `.deb` is never com
 
 ## Test
 
-`tests/run-tests.sh ISO` runs the whole QEMU/KVM suite (pexpect over the serial console) in a container:
+`iso/tests/run-tests.sh ISO` runs the whole QEMU/KVM suite (pexpect over the serial console) in a container:
 real boot paths (SeaBIOS CD and USB, OVMF, Secure Boot), every tool, a do-no-harm hash test (disks with dirty
 ext4 journal, dirty NTFS, swap, LVM, md RAID1, LUKS2, VeraCrypt, NVMe, SD must be bit-identical after boot),
 recovery scenarios and a vcnvme regression. Results and logs: [docs/TESTING.md](docs/TESTING.md).
@@ -86,31 +85,16 @@ Size of the 1.0.0 ISO: 173 MiB (the previous all-in-one ISO was 423 MiB): squash
 
 Erase commands destroy data irreversibly: `vcnvme` asks you to type the disk serial number. Read
 [docs/SAFETY.md](docs/SAFETY.md) (what the ISO does and does not do to your disks, the forensic mode and its limits)
-and [docs/nvme-secure-format.md](docs/nvme-secure-format.md) (NVMe sanitize/format and VeraCrypt background).
+and the NVMe section 3a of the [manual](../README.md#3a-nvme-erasing-the-disk-and-preparation-instead-of-sections-23) (sanitize/format and VeraCrypt background).
 Known limitations: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
-## VeraCrypt manual
+## More
 
-[manual/](manual/) holds a VeraCrypt 1.26.31 on Linux manual: building the console version, normal and hidden
-volumes, mounting, password and keyfile changes, header backups, TRIM, SATA and NVMe secure erase.
-
-- [veracrypt-manual.en.html](manual/veracrypt-manual.en.html) (English) and
-  [veracrypt-manual.ru.html](manual/veracrypt-manual.ru.html) (Russian).
-- [manual/CHANGES.md](manual/CHANGES.md) lists every correction against the original text; each one is a
-  separate commit in this repository's history.
-- The commands were run against the official VeraCrypt 1.26.31 console build in QEMU; harness and raw logs are
-  in [manual/tests/](manual/tests/). What could not be tested in a VM is listed in [manual/README.md](manual/README.md).
-
-## Donate
-
-Support this project with Monero (XMR):
-
-```
-4BEb8AUfSwQbGaHSVnBn2sMkFsYvrA6Eq4UyEf3JtcEZJd9eSm96YiZZwMWunKq6fUZSuAomwY4P835ybppBxi3NRY2ncMY
-```
+- [CHANGELOG.md](CHANGELOG.md), [VERSION](VERSION)
+- [docs/BUILDING.md](docs/BUILDING.md), [docs/TESTING.md](docs/TESTING.md), [docs/TOOLS.md](docs/TOOLS.md), [docs/SAFETY.md](docs/SAFETY.md), [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)
+- The VeraCrypt manual, the verification of its commands and the donation address: [../README.md](../README.md), [../manual-verification/](../manual-verification/).
 
 ## License
 
-MIT, see [LICENSE](LICENSE), except the manual text in [manual/](manual/), which is CC BY 4.0
-([manual/LICENSE](manual/LICENSE)); the scripts under manual/tests/ are MIT. The ISO contains software under many other licences (Debian packages: see
+MIT, see [../LICENSE](../LICENSE). The ISO contains software under many other licences (Debian packages: see
 `/usr/share/doc/*/copyright` on the image; VeraCrypt: Apache-2.0 / TrueCrypt License 3.0).

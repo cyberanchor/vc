@@ -1,6 +1,6 @@
 # Building
 
-    ./build.sh [--engine podman|docker] [--out DIR] [--keep-work] [--no-fetch]
+    iso/build.sh [--engine podman|docker] [--out DIR] [--keep-work] [--no-fetch]    # from any directory; a relative --out is relative to the current directory
 
 Requirements: Linux, podman or docker, ~6 GiB free disk space, internet access. Rootless podman works (the build
 container is started with `--privileged`, which gives it the capabilities for debootstrap/chroot/mount inside its own user namespace);
@@ -10,7 +10,7 @@ What happens:
 
 1. `live-build/Containerfile` is built into the image `vcnvme-live-lb` (debian:trixie + live-build, debootstrap, xorriso,
    squashfs-tools, mtools, dosfstools, gnupg, curl). Override the tag with `VCNVME_LB_IMAGE`.
-2. `src/*` (our scripts) and `docs/nvme-secure-format.md` are copied into `config/includes.chroot_after_packages`
+2. `tools/vcnvme`, `diskaudit`, `sdinfo`, `rescue-help`, `disk-rw` (our scripts, `../tools/` relative to `iso/`) and the manual `README.md` (as `veracrypt-manual.md`) are copied into `config/includes.chroot_after_packages`
    of a work directory (`out/work`), together with `live-build/auto` and `live-build/config`.
 3. `scripts/fetch-verify-veracrypt.sh` downloads the official VeraCrypt 1.26.31 console `.deb` for Debian 13 and:
    verifies the detached signatures of the `.deb` and of the published sha256 list against the VeraCrypt key
@@ -37,4 +37,6 @@ What happens:
 
 ## Lint
 
-    tests/lint.sh          # shellcheck + bash -n on all scripts, in a container
+    iso/tests/lint.sh          # shellcheck -S style + bash -n on all scripts, in a container (Debian trixie, shellcheck 0.10.x)
+    LINT_IMAGE=docker.io/library/ubuntu:24.04 iso/tests/lint.sh   # shellcheck 0.9.x, as on the GitHub runner
+    iso/tests/lint.sh --local  # the shellcheck of this host (what the GitHub workflow runs)
